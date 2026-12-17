@@ -187,19 +187,19 @@ class _GamePageState extends State<GamePage> {
 
   void _down(PointerDownEvent e) {
     _pointers[e.pointer] = e.localPosition;
-    game.onPointer(_pointers.values.toList(), true);
+    game.onPointer(_pointers, true);
   }
 
   void _move(PointerMoveEvent e) {
     // a mouse hovering over the controls is not a thumb on them
     if (e.buttons == 0) return;
     _pointers[e.pointer] = e.localPosition;
-    game.onPointer(_pointers.values.toList(), false);
+    game.onPointer(_pointers, false);
   }
 
   void _up(PointerEvent e) {
     _pointers.remove(e.pointer);
-    game.onPointer(_pointers.values.toList(), false);
+    game.onPointer(_pointers, false);
   }
 
   bool _selectOpen = false;
@@ -1192,6 +1192,8 @@ class GeidiGame extends FlameGame {
   bool oldControls = false;
   double analog = 0;            // -1..1 from the thumbstick, magnitude is speed
   Offset stickKnob = Offset.zero;
+  int? stickId; // the pointer that owns the stick
+  Offset stickOrigin = Offset.zero; // where that thumb landed
   bool prevJump = false, prevAttack = false;
 
   // scene
@@ -1214,6 +1216,8 @@ class GeidiGame extends FlameGame {
   double _viewW = 1280;
   static const double _bandW = 2560;
   bool finished = false;
+  bool dead = false; // he is down: nothing moves and the level cannot be passed
+  double dieAt = -1; // verification hook: die this many seconds into the level
   double abPulse = 0; // the HUD ability chip flashes when the ability fires
   String banner = '';
   double bannerT = 0;
@@ -1463,37 +1467,59 @@ class GeidiGame extends FlameGame {
     final trayTop = sz.height - band;
     const edge = 10.0, gap = 10.0;
     final rr = math.min(band * 0.375, (sz.width * 0.5 - 2 * edge - gap) / 2).clamp(22.0, 63.0);
+    if (stickOrigin != Offset.zero) return (stickOrigin, rr);
     return (Offset(edge + rr, trayTop + band * 0.44), rr);
   }
 
-  void onPointer(List<Offset> points, bool isDown) {
+  // The stick belongs to the thumb that started it: the ring appears under that
+  // thumb and follows it wherever it goes, even up into the level. Before this,
+  // a thumb that drifted a few pixels out of the tray dropped the input to zero
+  // and he stopped dead, which is what made the controls feel wrong.
+  void onPointer(Map<int, Offset> points, bool isDown) {
     left = right = jumpHeld = attackHeld = false;
     analog = 0;
     stickKnob = Offset.zero;
     final sz = size.toSize();
-    final (sc, sr) = _stick(sz);
-    for (final p in points) {
-      if (p.dy > sz.height - _bandHeight(sz) && p.dx < sz.width * 0.5) {
-        // the knob stays inside the base ring: full push is where the knob
-        // touches the rim, and that is also top speed
-        final travel = sr * 0.54;
-        var d = p - sc;
-        if (d.distance > travel) d = d / d.distance * travel;
-        // a dead zone, then a ramp from zero: a small push past the edge is a
-        // slow walk instead of a jump to a third of top speed
-        final dz = travel * 0.12;
-        final mag = d.distance;
-        if (mag <= dz) {
-          analog = 0;
-        } else {
-          final ramp = ((mag - dz) / (travel - dz)).clamp(0.0, 1.0);
-          analog = (d.dx / mag) * ramp;
+
+    if (points.isEmpty) {
+      stickId = null;
+      stickOrigin = Offset.zero;
+      return;
+    }
+    if (dead) {
+      // down: a tap anywhere starts the level again
+      if (isDown) startLevel(levelIndex);
+      return;
+    }
+    final (_, sr) = _stick(sz);
+    // the thumb that lands on the left of the screen owns the stick
+    if (stickId == null || !points.containsKey(stickId)) {
+      for (final e in points.entries) {
+        if (e.value.dx < sz.width * 0.46 && e.value.dy > sz.height * 0.14) {
+          stickId = e.key;
+          stickOrigin = e.value; // the ring sits under the thumb: zero reach
+          break;
         }
-        stickKnob = d;
-        if (d.dy < -travel * 0.55) jumpHeld = true;
       }
     }
-    for (final p in points) {
+    final sp = stickId == null ? null : points[stickId];
+    if (sp != null) {
+      final travel = sr * 0.52;
+      var d = sp - stickOrigin;
+      if (d.distance > travel) d = d / d.distance * travel;
+      // a small dead zone, then a ramp from zero: a nudge is a slow walk
+      final dz = travel * 0.07;
+      final mag = d.distance;
+      if (mag <= dz) {
+        analog = 0;
+      } else {
+        final ramp = ((mag - dz) / (travel - dz)).clamp(0.0, 1.0);
+        analog = (d.dx / mag) * ramp;
+      }
+      stickKnob = d;
+      if (d.dy < -travel * 0.5) jumpHeld = true;
+    }
+    for (final p in points.values) {
       for (final b in _buttons(sz)) {
         if ((p - b.c).distance <= b.r * 1.18) {
           switch (b.kind) {
@@ -1518,6 +1544,21 @@ class GeidiGame extends FlameGame {
       bannerT += dt;
       if (bannerT > 1.6) nextLevel();
       return;
+    }
+    if (dead) {
+      // he is down: the level stops where it is instead of carrying on past him
+      bannerT += dt;
+      analog = 0;
+      vx = 0;
+      return;
+    }
+    if (dieAt > 0) {
+      dieAt -= dt;
+      if (dieAt <= 0) {
+        hearts = 1;
+        _hurt();
+        return;
+      }
     }
     t += dt;
     if (invuln > 0) invuln -= dt;
@@ -1687,9 +1728,11 @@ class GeidiGame extends FlameGame {
       final dx = (hx - cr.dx).abs();
       final headY = hy - 78;
       final headHit = vy < 0 && dx < 42 && headY < cr.dy + 28 && headY > cr.dy - 14;
+      // the hoe has to actually reach it: a crate above his head is opened by
+      // jumping into it, not by swinging at the air under it
       final hoeHit = swing > 0.16 &&
-          dx < (beans ? 118 : 82) * me.reachMul &&
-          (hy - 34 - cr.dy).abs() < (beans ? 150 : 132);
+          dx < (beans ? 108 : 76) * me.reachMul &&
+          (hy - 34 - cr.dy).abs() < (beans ? 84 : 62);
       final bodyHit = me.crateTouch &&
           dx < 44 * me.wScale &&
           (hy - 34 - cr.dy).abs() < 140;
@@ -1745,21 +1788,18 @@ class GeidiGame extends FlameGame {
     // insects
     for (var i = 0; i < level.insects.length; i++) {
       if (killed.contains(i)) continue;
-      // he startles the bug: it turns and scuttles away, then drifts back
+      // they come for him: each bug walks toward the hero, slower than he can
+      // run, and only within its own patch of field so the level keeps its shape
       var off = insOff[i] ?? 0.0;
-      final fleeing = (insFlee[i] ?? 0) > 0;
-      if (fleeing) {
-        off = (off + (insDir[i] ?? 1.0) * 190 * dt).clamp(-115.0, 115.0);
-        insFlee[i] = (insFlee[i] ?? 0) - dt;
-      } else {
-        off *= math.max(0.0, 1 - 3.0 * dt);
-      }
+      final wob = math.sin(t * 1.6 + i) * 34;
+      final ix0 = level.insects[i].dx + wob + off;
+      final toHero = hx - ix0;
+      final dir = toHero.abs() < 6 ? 0.0 : (toHero > 0 ? 1.0 : -1.0);
+      // quicker once he is close, so it reads as coming for him
+      final near = toHero.abs() < 460 ? 1.0 : 0.55;
+      off = (off + dir * 165 * near * dt).clamp(-320.0, 320.0);
       insOff[i] = off;
-      final ix = level.insects[i].dx + math.sin(t * 1.6 + i) * 70 + off;
-      if (!fleeing && (ix - hx).abs() < 125 && (level.insects[i].dy - (hy - 34)).abs() < 95) {
-        insDir[i] = ix >= hx ? 1.0 : -1.0;
-        insFlee[i] = 0.75;
-      }
+      final ix = level.insects[i].dx + wob + off;
       final ins = Offset(ix, level.insects[i].dy);
       final hero = Offset(hx, hy - 34);
       final d = (ins - hero).distance;
@@ -1787,7 +1827,7 @@ class GeidiGame extends FlameGame {
     }
 
     // flag
-    if (hx > level.flagX - 20) {
+    if (!dead && hx > level.flagX - 20) {
       finished = true;
       banner = 'عدينا!';
       bannerT = 0;
@@ -1835,19 +1875,34 @@ class GeidiGame extends FlameGame {
   }
 
   void _hurt() {
-    if (invuln > 0) return;
+    if (invuln > 0 || dead) return;
     hearts--;
     invuln = 1.2;
     _play('hurt');
     haptics.buzz(60);
     if (hearts <= 0) {
-      hearts = me.hearts;
-      eaten.clear();
-      killed.clear();
-      hx = 120;
-      hy = groundY;
+      dead = true;
+      vx = 0;
       vy = 0;
+      analog = 0;
+      stickKnob = Offset.zero;
+      banner = 'خلصت';
+      bannerT = 0;
+      haptics.buzz(140);
     }
+  }
+
+  // verification hook: where the insects are right now
+  List<double> debugInsectXs() => [
+        for (var i = 0; i < level.insects.length; i++)
+          level.insects[i].dx + math.sin(t * 1.6 + i) * 34 + (insOff[i] ?? 0.0)
+      ];
+
+  // verification hook: take a death through the same path a real one takes
+  void debugDie() {
+    hearts = 1;
+    invuln = 0;
+    _hurt();
   }
 
   // verification hook: opens a crate through the same path a real hit takes
@@ -1877,6 +1932,7 @@ class GeidiGame extends FlameGame {
     powerT = me.startPower >= 0 ? 9 : 0;
     camX = 0;
     finished = false;
+    dead = false;
     banner = '';
     bannerT = 0;
     t = 0;
@@ -2372,6 +2428,7 @@ class GeidiGame extends FlameGame {
         vx: vx,
         onGround: onGround,
         facingRight: facingRight,
+        swing: swing,
         style: 3);
 
   void _drawHud(Canvas c, Size sz, Rect gr) {
@@ -3701,6 +3758,7 @@ void drawHeroStyle(
   double vx = 0,
   bool onGround = true,
   bool facingRight = true,
+  double swing = -1,
   double scale = 1,
   int style = 0,
 }) {
@@ -3712,6 +3770,7 @@ void drawHeroStyle(
         vx: vx,
         onGround: onGround,
         facingRight: facingRight,
+        swing: swing,
         scale: scale,
         style: style);
     return;
@@ -3730,7 +3789,7 @@ void drawHeroStyle(
   }
   switch (style) {
     case 3:
-      _chibi(c, me, t, moving, phase, bob);
+      _chibi(c, me, t, moving, phase, bob, swing, onGround);
       break;
     case 4:
       _folk(c, me, t, moving, phase, bob);
@@ -3750,7 +3809,8 @@ void drawHeroStyle(
 // adult and a heavy old man read apart in the same rig. What a character is
 // (headwear, face, prop) lives above the shoulders and in the hands, because
 // at level size the body carries almost nothing.
-void _chibi(Canvas c, CharSpec me, double t, bool moving, double phase, double bob) {
+void _chibi(Canvas c, CharSpec me, double t, bool moving, double phase, double bob,
+    double swing, bool onGround) {
   final bh = me.hScale; // body height
   final bw = me.wScale; // body width
   final inkCol = const Color(0xFF2A1A10);
@@ -3801,15 +3861,21 @@ void _chibi(Canvas c, CharSpec me, double t, bool moving, double phase, double b
   }
 
   // ---- the galabeya: short and round, so the head dominates
-  final hem = (me.woman ? -9.0 : -16.0) * bh;
+  // the cloth is not a board: the hem swings with the stride, lifts when he is
+  // off the ground, and settles while he stands
+  final stride = moving ? math.sin(phase) : math.sin(t * 1.6) * 0.35;
+  final hemSway = stride * 6.2 * bw;
+  final flare = onGround ? 0.0 : 7.0 + (stride.abs() * 3.0);
+  final hem = (me.woman ? -9.0 : -16.0) * bh - flare;
   final shoulderY = -48 * bh + b;
   final shX = (me.woman ? 12.6 : 15.0) * bw;
   final hipX2 = (me.woman ? 16.0 : 18.0) * bw;
   final hemX = (me.woman ? 26.0 : 21.0) * bw;
   final body = Path()
     ..moveTo(-shX, shoulderY)
-    ..quadraticBezierTo(-hipX2, -34 * bh, -hemX, hem)
-    ..quadraticBezierTo(0, hem + (me.woman ? 5 : 7), hemX, hem)
+    ..quadraticBezierTo(-hipX2, -34 * bh, -hemX - hemSway, hem)
+    ..quadraticBezierTo(hemSway * 0.6, hem + (me.woman ? 5 : 7) + flare * 0.5,
+        hemX - hemSway, hem)
     ..quadraticBezierTo(hipX2, -34 * bh, shX, shoulderY)
     ..quadraticBezierTo(0, shoulderY - 6, -shX, shoulderY)
     ..close();
@@ -3817,6 +3883,19 @@ void _chibi(Canvas c, CharSpec me, double t, bool moving, double phase, double b
   c.save();
   c.clipPath(body);
   c.drawRect(Rect.fromLTWH(5 * bw, shoulderY - 8, 40, 60), Paint()..color = robeSh);
+  // two folds that travel with the stride
+  for (var k = 0; k < 2; k++) {
+    final fx = (k == 0 ? -6.0 : 5.0) * bw + hemSway * (k == 0 ? 1.1 : 0.7);
+    c.drawPath(
+        Path()
+          ..moveTo(fx, -46 * bh + b)
+          ..quadraticBezierTo(fx + hemSway * 0.5, -30 * bh, fx + hemSway, hem + 2),
+        Paint()
+          ..color = _shade(robe, 0.22)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.0
+          ..strokeCap = StrokeCap.round);
+  }
   if (me.outfit == 1) {
     // shirt and trousers: a collar and a placket
     c.drawRect(Rect.fromLTWH(-2, shoulderY + 2, 4, 22), Paint()..color = robeSh);
@@ -3845,7 +3924,12 @@ void _chibi(Canvas c, CharSpec me, double t, bool moving, double phase, double b
       case 5: // hands on the hips
         return Offset((back ? -11.0 : 11.0) * bw, -33 * bh + b);
       case 0: // the hoe hand reaches out, clear of the sash
-        return Offset((back ? -12.5 : 16.5) * bw, -31 * bh + b);
+      case 1: // a stick
+      case 6: // a cane
+        // the prop arm swings with the walk and lifts when he swings it
+        final lift = swing > 0 ? -10.0 * (1 - (0.34 - swing).abs()) : 0.0;
+        return Offset((back ? -12.5 : 16.5) * bw,
+            -31 * bh + b + (moving ? math.sin(phase + math.pi) * 3.0 : 0.0) + lift);
       case 3: // bundle on the head: one hand up steadying it
         return back
             ? Offset(-12.5 * bw, -33 * bh + b)
@@ -4141,7 +4225,7 @@ void _chibi(Canvas c, CharSpec me, double t, bool moving, double phase, double b
     case 0: // the hoe, held out to the side, its own angle and grip
       c.save();
       c.translate(fh.dx, fh.dy);
-      c.rotate(0.44);
+      c.rotate(_propAngle(0.44, moving, phase, t, swing));
       final pole = Path()
         ..moveTo(-2.2, -7)
         ..lineTo(2.2, -7)
@@ -4167,7 +4251,7 @@ void _chibi(Canvas c, CharSpec me, double t, bool moving, double phase, double b
     case 1: // a plain stick
       c.save();
       c.translate(fh.dx, fh.dy);
-      c.rotate(0.14);
+      c.rotate(_propAngle(0.14, moving, phase, t, swing));
       c.drawPath(
           Path()
             ..moveTo(-1.8, -6)
@@ -4257,7 +4341,7 @@ void _chibi(Canvas c, CharSpec me, double t, bool moving, double phase, double b
     case 6: // a cane with a curved head
       c.save();
       c.translate(fh.dx, fh.dy);
-      c.rotate(0.10);
+      c.rotate(_propAngle(0.10, moving, phase, t, swing));
       c.drawPath(
           Path()
             ..moveTo(-1.8, -4)
@@ -4345,6 +4429,16 @@ void _chibi(Canvas c, CharSpec me, double t, bool moving, double phase, double b
     default:
       break;
   }
+}
+
+// A held prop never hangs still: it sways with the stride and it arcs when he
+// swings it. rest is the angle it hangs at when he is standing.
+double _propAngle(double rest, bool moving, double phase, double t, double swing) {
+  final sway = moving ? math.sin(phase) * 0.16 : math.sin(t * 1.6) * 0.05;
+  if (swing <= 0) return rest + sway;
+  // up and back at the top of the swing, down and through at the end
+  final arc = -1.30 + (1.0 - swing) * 1.75;
+  return arc + sway * 0.4;
 }
 
 // ---- E. Egyptian folk art: flat, profile-facing, heavy even line, patterned
