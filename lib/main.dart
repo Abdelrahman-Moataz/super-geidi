@@ -498,14 +498,8 @@ class GeidiGame extends FlameGame {
     c.drawCircle(Offset(camX + 1010, camY + 130), 58, Paint()..color = const Color(0xFFFFF6D0));
     c.drawCircle(Offset(camX + 1010, camY + 130), 72, Paint()..color = const Color(0x33FFFFFF));
 
-    final par = camX * 0.35;
-    for (var i = -1; i < 12; i++) {
-      final x = i * 420.0 - par % 420;
-      c.drawOval(Rect.fromCenter(center: Offset(x + 210, groundY + 8), width: 420, height: 190),
-          Paint()..color = p.hillA);
-      c.drawOval(Rect.fromCenter(center: Offset(x + 300, groundY + 4), width: 300, height: 140),
-          Paint()..color = p.hillB);
-    }
+    _drawHills(c);
+    _drawDecor(c);
 
     // ground segments
     for (final seg in level.ground) {
@@ -531,13 +525,6 @@ class GeidiGame extends FlameGame {
             ..close(),
           Paint()..color = p.grass,
         );
-      }
-      // a few trees for the farm read
-      for (var x = x0 + 90; x < x1 - 60; x += 260) {
-        c.drawRect(Rect.fromLTWH(x - 5, groundY - 96, 10, 96), Paint()..color = const Color(0xFF7A5230));
-        c.drawCircle(Offset(x, groundY - 110), 40, Paint()..color = p.tree);
-        c.drawCircle(Offset(x - 26, groundY - 92), 28, Paint()..color = p.frond);
-        c.drawCircle(Offset(x + 26, groundY - 92), 28, Paint()..color = p.frond);
       }
     }
 
@@ -603,6 +590,198 @@ class GeidiGame extends FlameGame {
     _drawHero(c);
   }
 
+  // ------------------------------------------------------------ scenery
+  // Ported from the approved Godot build so the field reads the same: the
+  // scalloped bush row, date palms, sugar cane, crops, the reed fence, the
+  // mudbrick farmhouse and the haystacks.
+  Color _lighten(Color col, double t) => Color.lerp(col, const Color(0xFFFFFFFF), t)!;
+  Color _darken(Color col, double t) => Color.lerp(col, const Color(0xFF000000), t)!;
+
+  void _drawHills(Canvas c) {
+    final p = fieldPal;
+    var x = (camX - 300) - (camX - 300) % 200;
+    while (x < camX + 1500) {
+      c.drawCircle(Offset(x, groundY - 20), 120, Paint()..color = p.hillA);
+      c.drawCircle(Offset(x + 60, groundY - 4), 96, Paint()..color = p.hillB);
+      x += 200;
+    }
+  }
+
+  void _drawDecor(Canvas c) {
+    final p = fieldPal;
+    final from = camX - 250;
+    final to = camX + 1450;
+
+    var x = from - from % 340;
+    while (x < to) {
+      _palm(c, x, 235.0 + ((x.abs() * 3).toInt() % 65), 1.15);
+      x += 340;
+    }
+
+    x = from - from % 340;
+    while (x < to) {
+      _canePatch(c, x, x + 120);
+      x += 340;
+    }
+
+    final leaf = p.tree;
+    x = from - from % 190;
+    while (x < to) {
+      c.drawRect(Rect.fromCenter(center: Offset(x, groundY - 84), width: 12, height: 120),
+          Paint()..color = const Color(0xFF7A5433));
+      c.drawCircle(Offset(x, groundY - 168), 56, Paint()..color = leaf);
+      c.drawCircle(Offset(x - 34, groundY - 144), 40, Paint()..color = _lighten(leaf, 0.1));
+      c.drawCircle(Offset(x + 32, groundY - 136), 33, Paint()..color = _darken(leaf, 0.08));
+      x += 190;
+    }
+
+    _house(c, 300);
+
+    x = from - from % 120;
+    while (x < to) {
+      if ((x.abs() / 120).floor() % 2 == 0) {
+        _canePatch(c, x, x + 60);
+      } else {
+        for (var i = 0; i < 5; i++) {
+          c.drawRect(Rect.fromCenter(center: Offset(x + i * 8, groundY - 19), width: 3, height: 38),
+              Paint()..color = const Color(0xFFF0CC57));
+          c.drawCircle(Offset(x + i * 8, groundY - 42), 5,
+              Paint()..color = const Color(0xFFFFE061));
+        }
+      }
+      x += 120;
+    }
+
+    _fence(c, from, to);
+
+    for (final hx in const [760.0, 1150.0, 1880.0]) {
+      if (hx < from - 60 || hx > to + 60) continue;
+      _haystack(c, hx);
+    }
+  }
+
+  void _palm(Canvas c, double x, double h, double sc) {
+    c.drawRect(Rect.fromCenter(center: Offset(x, groundY - h * 0.5), width: 13 * sc, height: h),
+        Paint()..color = const Color(0xFF805F3D));
+    final band = Paint()..color = const Color(0xFF6B4F33);
+    for (var i = 0; i < (h / 16).floor(); i++) {
+      c.drawRect(Rect.fromCenter(center: Offset(x, groundY - 8 - i * 16), width: 15 * sc, height: 2), band);
+    }
+    final top = Offset(x, groundY - h);
+    const angles = [-2.6, -2.0, -1.4, -0.8, -0.2, 0.4, 1.0, 1.6, 2.2, 2.8];
+    for (final a in angles) {
+      final dx = math.sin(a), dy = -math.cos(a) * 0.35;
+      final mx = dx * 44 * sc, my = dy * 44 * sc;
+      final tx = dx * 76 * sc, ty = dy * 76 * sc + 16 * sc;
+      final col = (a.abs() * 10).toInt() % 2 == 0
+          ? fieldPal.frond
+          : _lighten(fieldPal.frond, 0.12);
+      c.drawPath(
+          Path()
+            ..moveTo(top.dx - 6, top.dy)
+            ..lineTo(top.dx + mx - 9, top.dy + my + 2)
+            ..lineTo(top.dx + tx, top.dy + ty)
+            ..lineTo(top.dx + mx + 9, top.dy + my - 2)
+            ..lineTo(top.dx + 6, top.dy)
+            ..close(),
+          Paint()..color = col);
+    }
+    c.drawCircle(top.translate(0, 5), 7, Paint()..color = const Color(0xFF8F6633));
+  }
+
+  void _canePatch(Canvas c, double x0, double x1) {
+    final cc = fieldPal.cane;
+    var x = x0;
+    while (x < x1) {
+      final h = 96.0 + ((x.abs() * 7).toInt() % 44);
+      c.drawRect(Rect.fromCenter(center: Offset(x, groundY - h * 0.5 - 20), width: 7, height: h),
+          Paint()..color = cc);
+      c.drawPath(
+          Path()
+            ..moveTo(x + 2, groundY - h * 0.6)
+            ..lineTo(x + 24, groundY - h * 0.6 - 16)
+            ..lineTo(x + 26, groundY - h * 0.6 - 6)
+            ..close(),
+          Paint()..color = _lighten(cc, 0.1));
+      c.drawPath(
+          Path()
+            ..moveTo(x - 2, groundY - h * 0.45)
+            ..lineTo(x - 24, groundY - h * 0.45 - 18)
+            ..lineTo(x - 26, groundY - h * 0.45 - 8)
+            ..close(),
+          Paint()..color = _darken(cc, 0.08));
+      x += 13;
+    }
+  }
+
+  void _fence(Canvas c, double x0, double x1) {
+    final rc = fieldPal.reed;
+    var x = x0;
+    while (x < x1) {
+      final h = 42.0 + ((x.abs() * 13).toInt() % 18);
+      final col = x.abs().toInt() % 3 != 0 ? rc : _darken(rc, 0.14);
+      c.drawRect(Rect.fromCenter(center: Offset(x, groundY - h * 0.5), width: 4, height: h),
+          Paint()..color = col);
+      x += 9;
+    }
+    final rail = _darken(rc, 0.3);
+    final mid = (x0 + x1) / 2;
+    c.drawRect(Rect.fromCenter(center: Offset(mid, groundY - 36), width: x1 - x0, height: 4),
+        Paint()..color = rail);
+    c.drawRect(Rect.fromCenter(center: Offset(mid, groundY - 18), width: x1 - x0, height: 4),
+        Paint()..color = rail);
+  }
+
+  void _house(Canvas c, double x) {
+    final wall = fieldPal.house;
+    const base = groundY;
+    c.drawRect(Rect.fromCenter(center: Offset(x, base - 95), width: 214, height: 190),
+        Paint()..color = wall);
+    for (var r = 0; r < 6; r++) {
+      c.drawRect(Rect.fromCenter(center: Offset(x, base - 24 - r * 30), width: 210, height: 2),
+          Paint()..color = _darken(wall, 0.12));
+    }
+    c.drawRect(Rect.fromCenter(center: Offset(x, base - 196), width: 234, height: 13),
+        Paint()..color = _darken(wall, 0.2));
+    for (var i = 0; i < 6; i++) {
+      c.drawRect(Rect.fromCenter(center: Offset(x - 100 + i * 40, base - 204), width: 7, height: 7),
+          Paint()..color = const Color(0xFF73542F));
+    }
+    c.drawRect(Rect.fromCenter(center: Offset(x, base - 38), width: 42, height: 76),
+        Paint()..color = const Color(0xFF5C4026));
+    for (final sx in const [-68.0, 68.0]) {
+      c.drawRect(Rect.fromCenter(center: Offset(x + sx, base - 130), width: 34, height: 30),
+          Paint()..color = const Color(0xFF4D3823));
+    }
+    c.drawRect(Rect.fromCenter(center: Offset(x + 132, base - 235), width: 52, height: 90),
+        Paint()..color = _darken(wall, 0.08));
+    c.drawRect(Rect.fromCenter(center: Offset(x + 132, base - 284), width: 58, height: 9),
+        Paint()..color = _darken(wall, 0.2));
+    c.drawCircle(Offset(x - 150, base - 16), 16, Paint()..color = const Color(0xFFC7704C));
+    c.drawRect(Rect.fromCenter(center: Offset(x - 150, base - 30), width: 26, height: 18),
+        Paint()..color = const Color(0xFFDB8F61));
+  }
+
+  void _haystack(Canvas c, double x) {
+    final hc = fieldPal.platform;
+    c.drawPath(
+        Path()
+          ..moveTo(x - 36, groundY)
+          ..lineTo(x - 17, groundY - 48)
+          ..lineTo(x + 17, groundY - 48)
+          ..lineTo(x + 36, groundY)
+          ..close(),
+        Paint()..color = hc);
+    c.drawPath(
+        Path()
+          ..moveTo(x - 19, groundY)
+          ..lineTo(x - 9, groundY - 42)
+          ..lineTo(x + 9, groundY - 42)
+          ..lineTo(x + 19, groundY)
+          ..close(),
+        Paint()..color = _darken(hc, 0.12));
+  }
+
   void _drawHero(Canvas c) {
     final blink = invuln > 0 && (t * 12).floor() % 2 == 0;
     c.save();
@@ -666,6 +845,20 @@ class GeidiGame extends FlameGame {
     final tray = Rect.fromLTWH(0, trayTop, sz.width, band);
     c.drawRect(tray, Paint()..color = const Color(0xFF12100C));
     c.drawRect(Rect.fromLTWH(0, trayTop, sz.width, 3), Paint()..color = const Color(0xFF2A251C));
+
+    // foreground grass at the foot of the field
+    final fgTop = gr.bottom - 26;
+    c.drawRect(Rect.fromLTWH(0, fgTop, sz.width, 26), Paint()..color = const Color(0xFF27602A));
+    final tuft = Paint()..color = const Color(0xFF347F36);
+    for (var x = -18.0; x < sz.width + 18; x += 30) {
+      c.drawPath(
+          Path()
+            ..moveTo(x, fgTop + 4)
+            ..lineTo(x + 15, fgTop - 13)
+            ..lineTo(x + 30, fgTop + 4)
+            ..close(),
+          tuft);
+    }
 
     // hearts, top-left of the game view
     for (var i = 0; i < 3; i++) {
