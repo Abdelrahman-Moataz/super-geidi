@@ -1,0 +1,37 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:supergeidi_flame/main.dart' as app;
+
+Future<void> pumpFor(WidgetTester tester, int frames) async {
+  for (var i = 0; i < frames; i++) {
+    await tester.pump(const Duration(milliseconds: 16));
+  }
+  tester.takeException();
+}
+
+void main() {
+  testWidgets('frames', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    app.GeidiGame.audioEnabled = false;
+    await tester.pumpWidget(const app.GeidiApp());
+    await pumpFor(tester, 90);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/1_start.png'));
+
+    final st = tester.state(find.byType(app.GamePage)) as dynamic;
+    final g = st.game as app.GeidiGame;
+    g.debugHitCrate(0);
+    await pumpFor(tester, 8);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/2_crate_open.png'));
+
+    g.hx = 250;
+    await pumpFor(tester, 45);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/3_power_hud.png'));
+
+    await tester.tap(find.text('الدكان'));
+    await pumpFor(tester, 4);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/4_shop.png'));
+  });
+}
