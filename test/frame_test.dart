@@ -16,6 +16,7 @@ void main() {
     addTearDown(tester.view.reset);
 
     app.GeidiGame.audioEnabled = false;
+    app.GamePage.homeEnabled = false;
     await tester.pumpWidget(const app.GeidiApp());
     await pumpFor(tester, 90);
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/1_start.png'));
