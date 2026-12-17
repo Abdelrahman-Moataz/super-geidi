@@ -1,0 +1,662 @@
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:audioplayers/audioplayers.dart';
+import 'package:flame/game.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+void main() {
+  runApp(const GeidiApp());
+}
+
+class GeidiApp extends StatelessWidget {
+  const GeidiApp({super.key});
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+        debugShowCheckedModeBanner: false,
+        title: 'سوبر جعيدي',
+        home: const GamePage(),
+      );
+}
+
+class GamePage extends StatefulWidget {
+  const GamePage({super.key});
+  @override
+  State<GamePage> createState() => _GamePageState();
+}
+
+class _GamePageState extends State<GamePage> {
+  late final GeidiGame game;
+  final Map<int, Offset> _pointers = {};
+
+  @override
+  void initState() {
+    super.initState();
+    game = GeidiGame();
+    _loadFont();
+  }
+
+  Future<void> _loadFont() async {
+    final loader = FontLoader('Cairo')
+      ..addFont(rootBundle.load('assets/fonts/Cairo.ttf'));
+    await loader.load();
+  }
+
+  void _down(PointerDownEvent e) {
+    _pointers[e.pointer] = e.localPosition;
+    game.onPointer(_pointers.values.toList(), true);
+  }
+
+  void _move(PointerMoveEvent e) {
+    _pointers[e.pointer] = e.localPosition;
+    game.onPointer(_pointers.values.toList(), false);
+  }
+
+  void _up(PointerEvent e) {
+    _pointers.remove(e.pointer);
+    game.onPointer(_pointers.values.toList(), false);
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: const Color(0xFF0B0F14),
+        body: Listener(
+          onPointerDown: _down,
+          onPointerMove: _move,
+          onPointerUp: _up,
+          onPointerCancel: _up,
+          child: GameWidget(game: game),
+        ),
+      );
+}
+
+// ---------------------------------------------------------------- palette
+class Pal {
+  final Color skyTop, skyBottom, hillA, hillB, soil, soilDark, grass, grassDark,
+      water, waterTop, platform, tree, frond, cane, reed, house;
+  const Pal({
+    required this.skyTop, required this.skyBottom, required this.hillA,
+    required this.hillB, required this.soil, required this.soilDark,
+    required this.grass, required this.grassDark, required this.water,
+    required this.waterTop, required this.platform, required this.tree,
+    required this.frond, required this.cane, required this.reed,
+    required this.house,
+  });
+}
+
+const Pal fieldPal = Pal(
+  skyTop: Color(0xFF3D85EB), skyBottom: Color(0xFFFFF0B8),
+  hillA: Color(0xFFB8E08C), hillB: Color(0xFF99CC73),
+  soil: Color(0xFF8C5E38), soilDark: Color(0xFF734A2B),
+  grass: Color(0xFF7AC747), grassDark: Color(0xFF5C9E33),
+  water: Color(0xFF246699), waterTop: Color(0xFF99DBEF),
+  platform: Color(0xFFF5C747), tree: Color(0xFF479E42),
+  frond: Color(0xFF388F3D), cane: Color(0xFF4C943D),
+  reed: Color(0xFFD6C275), house: Color(0xFFD1B285),
+);
+
+const List<String> landNames = ['الحقل', 'الترعة', 'الجرن', 'النخل', 'الحد الصحراوي'];
+
+// ---------------------------------------------------------------- level data
+class Level {
+  final int index;
+  final List<List<double>> ground = []; // [x0,x1]
+  final List<List<double>> water = []; // [x0,x1]
+  final List<List<double>> platforms = []; // [x,y,w]
+  final List<Offset> coins = [];
+  final List<Offset> insects = [];
+  double flagX = 0;
+  double endX = 0;
+  String get name => landNames[0];
+  String get label => 'الحقل — مرحلة ${index + 1}';
+  Level(this.index);
+}
+
+Level buildLevel(int index) {
+  const groundY = 560.0;
+  final rng = math.Random(7919 * 1 + 31 * (index + 1) + 17);
+  final lv = Level(index);
+  const gapW = 96.0;
+  final gapCount = 3 + (index ~/ 5);
+  var segments = <List<double>>[
+    [-1150.0, 300.0]
+  ];
+  var cursor = 300.0;
+  for (var i = 0; i < gapCount; i++) {
+    lv.water.add([cursor, cursor + gapW]);
+    final segLen = math.max(320.0, 300.0 + rng.nextDouble() * 190.0 - 40.0);
+    segments.add([cursor + gapW, cursor + gapW + segLen]);
+    cursor = cursor + gapW + segLen;
+  }
+  segments.add([cursor, cursor + 560.0]);
+  lv.endX = cursor + 560.0;
+  lv.flagX = lv.endX - 140.0;
+  lv.ground.addAll(segments);
+  for (final s in segments) {
+    var px = s[0] + 150.0;
+    while (px < s[1] - 120.0) {
+      if (rng.nextDouble() < 0.45) {
+        lv.platforms.add([px, groundY - (110.0 + rng.nextDouble() * 50.0), 140.0]);
+      }
+      px += 220.0 + rng.nextDouble() * 120.0;
+    }
+    var cx = math.max(s[0] + 40.0, -180.0);
+    while (cx < s[1] - 30.0) {
+      lv.coins.add(Offset(cx, groundY - 70.0));
+      cx += 100.0;
+    }
+  }
+  // a few insects patrolling each long segment
+  for (final s in segments) {
+    if (s[1] - s[0] < 400) continue;
+    lv.insects.add(Offset((s[0] + s[1]) / 2, groundY - 18));
+    lv.insects.add(Offset(s[0] + 180, groundY - 18));
+  }
+  return lv;
+}
+
+// ---------------------------------------------------------------- game
+class GeidiGame extends FlameGame {
+  late Level level;
+  int levelIndex = 0;
+  double t = 0;
+
+  // hero
+  double hx = 120, hy = 560, vx = 0, vy = 0;
+  bool onGround = false, facingRight = true, frozen = false;
+  double swing = 0, swingCd = 0, coyote = 0, jumpBuf = 0, invuln = 0;
+  int hearts = 3, straw = 0;
+
+  bool left = false, right = false, jumpHeld = false, attackHeld = false;
+  bool prevJump = false, prevAttack = false;
+
+  // scene
+  final Set<int> eaten = {};
+  final Set<int> killed = {};
+  double camX = 0;
+  bool finished = false;
+  String banner = '';
+  double bannerT = 0;
+
+  final Map<String, AudioPlayer> _sfx = {};
+  bool _audioReady = false;
+
+  static const double groundY = 560;
+  static const double designW = 1280;
+  static const double designH = 720;
+
+  @override
+  Future<void> onLoad() async {
+    level = buildLevel(levelIndex);
+    for (final n in ['jump', 'hoe', 'straw', 'stomp', 'hurt', 'win']) {
+      _sfx[n] = AudioPlayer()..setReleaseMode(ReleaseMode.stop);
+    }
+    for (final n in ['voice_jump', 'voice_attack', 'voice_straw', 'voice_stomp', 'voice_win']) {
+      _sfx[n] = AudioPlayer()..setReleaseMode(ReleaseMode.stop);
+    }
+    _audioReady = true;
+  }
+
+  Future<void> _play(String name) async {
+    if (!_audioReady) return;
+    final p = _sfx[name];
+    if (p == null) return;
+    try {
+      await p.stop();
+      await p.play(AssetSource('sfx/$name.ogg'), volume: 0.9);
+    } catch (_) {}
+  }
+
+  Future<void> _say(String name) async {
+    if (!_audioReady) return;
+    final p = _sfx[name];
+    if (p == null) return;
+    try {
+      await p.stop();
+      await p.play(AssetSource('voice/$name.ogg'), volume: 1.0);
+    } catch (_) {}
+  }
+
+  // ------------------------------------------------------------ input
+  void onPointer(List<Offset> points, bool isDown) {
+    final size = this.size;
+    final s = math.min(size.x / designW, size.y / designH);
+    final ox = (size.x - designW * s) / 2;
+    final oy = (size.y - designH * s) / 2;
+    left = right = jumpHeld = attackHeld = false;
+    for (final p in points) {
+      final x = (p.dx - ox) / s;
+      final y = (p.dy - oy) / s;
+      if (y < designH - 190) continue;
+      if (x < 200 && y > designH - 190) {
+        if (x < 105) {
+          left = true;
+        } else {
+          right = true;
+        }
+      } else if (x > designW - 340) {
+        if (x > designW - 175) {
+          jumpHeld = true;
+        } else {
+          attackHeld = true;
+        }
+      }
+    }
+  }
+
+  // ------------------------------------------------------------ update
+  @override
+  void update(double dt) {
+    super.update(dt);
+    if (finished) {
+      bannerT += dt;
+      if (bannerT > 1.6) nextLevel();
+      return;
+    }
+    t += dt;
+    if (invuln > 0) invuln -= dt;
+    if (swingCd > 0) swingCd -= dt;
+    if (swing > 0) swing -= dt;
+
+    // horizontal
+    final speed = 320.0;
+    vx = (left ? -speed : 0) + (right ? speed : 0);
+    if (vx != 0) facingRight = vx > 0;
+    hx += vx * dt;
+
+    // jump with coyote time and buffer
+    if (onGround) coyote = 0.1; else if (coyote > 0) coyote -= dt;
+    if (jumpHeld && !prevJump) jumpBuf = 0.12; else if (jumpBuf > 0) jumpBuf -= dt;
+    if (jumpBuf > 0 && coyote > 0) {
+      vy = -780;
+      onGround = false;
+      coyote = 0;
+      jumpBuf = 0;
+      _play('jump');
+      _say('voice_jump');
+    }
+    if (attackHeld && !prevAttack && swingCd <= 0) {
+      swing = 0.34;
+      swingCd = 0.5;
+      _play('hoe');
+      _say('voice_attack');
+    }
+    prevJump = jumpHeld;
+    prevAttack = attackHeld;
+
+    // gravity + vertical collision
+    vy += 2200 * dt;
+    hy += vy * dt;
+    onGround = false;
+    for (final s in level.ground) {
+      if (hx + 15 > s[0] && hx - 15 < s[1]) {
+        if (hy >= groundY && vy >= 0 && hy - vy * dt <= groundY + 24) {
+          hy = groundY;
+          vy = 0;
+          onGround = true;
+        }
+      }
+    }
+    for (final p in level.platforms) {
+      final px = p[0], py = p[1], pw = p[2];
+      if (hy <= py + 12 && hy - vy * dt >= py - 6 && hx + 15 > px - pw / 2 && hx - 15 < px + pw / 2 && vy >= 0) {
+        hy = py - 2;
+        vy = 0;
+        onGround = true;
+      }
+    }
+    if (hy > 780) {
+      _hurt();
+      hx = math.max(120, hx - 180);
+      hy = groundY - 40;
+      vy = 0;
+    }
+
+    // coins
+    for (var i = 0; i < level.coins.length; i++) {
+      if (eaten.contains(i)) continue;
+      if ((level.coins[i] - Offset(hx, hy - 34)).distance < 46) {
+        eaten.add(i);
+        straw++;
+        _play('straw');
+        _say('voice_straw');
+      }
+    }
+
+    // insects
+    for (var i = 0; i < level.insects.length; i++) {
+      if (killed.contains(i)) continue;
+      final ix = level.insects[i].dx + math.sin(t * 1.6 + i) * 70;
+      final ins = Offset(ix, level.insects[i].dy);
+      final hero = Offset(hx, hy - 34);
+      final d = (ins - hero).distance;
+      if (d < 40) {
+        if (vy > 120 && hy < ins.dy + 6) {
+          killed.add(i);
+          vy = -420;
+          _play('stomp');
+          _say('voice_stomp');
+        } else if (swing > 0.05) {
+          killed.add(i);
+          _play('stomp');
+        } else if (invuln <= 0) {
+          _hurt();
+        }
+      }
+      if (swing > 0.05 && (ins - Offset(hx + (facingRight ? 46 : -46), hy - 34)).distance < 52) {
+        if (!killed.contains(i)) {
+          killed.add(i);
+          _play('stomp');
+        }
+      }
+    }
+
+    // flag
+    if (hx > level.flagX - 20) {
+      finished = true;
+      banner = 'عدينا!';
+      bannerT = 0;
+      _play('win');
+      _say('voice_win');
+    }
+    camX = (hx - designW / 2).clamp(-260.0, math.max(-260.0, level.endX - designW + 200));
+  }
+
+  void _hurt() {
+    if (invuln > 0) return;
+    hearts--;
+    invuln = 1.2;
+    _play('hurt');
+    if (hearts <= 0) {
+      hearts = 3;
+      straw = 0;
+      eaten.clear();
+      killed.clear();
+      hx = 120;
+      hy = groundY;
+      vy = 0;
+    }
+  }
+
+  void nextLevel() {
+    levelIndex = (levelIndex + 1) % 3;
+    level = buildLevel(levelIndex);
+    eaten.clear();
+    killed.clear();
+    straw = 0;
+    hx = 120;
+    hy = groundY;
+    vy = 0;
+    finished = false;
+    banner = '';
+  }
+
+  // ------------------------------------------------------------ render
+  @override
+  void render(Canvas canvas) {
+    super.render(canvas);
+    final size = this.size;
+    final s = math.min(size.x / designW, size.y / designH);
+    final ox = (size.x - designW * s) / 2;
+    final oy = (size.y - designH * s) / 2;
+    canvas.drawRect(Offset.zero & size.toSize(), Paint()..color = const Color(0xFF0B0F14));
+    canvas.save();
+    canvas.translate(ox, oy);
+    canvas.scale(s);
+    canvas.clipRect(const Rect.fromLTWH(0, 0, designW, designH));
+    _drawScene(canvas);
+    _drawHud(canvas);
+    canvas.restore();
+  }
+
+  void _drawScene(Canvas c) {
+    final p = fieldPal;
+    // sky
+    final sky = Paint()
+      ..shader = ui.Gradient.linear(Offset.zero, const Offset(0, groundY), [p.skyTop, p.skyBottom]);
+    c.drawRect(const Rect.fromLTWH(0, 0, designW, groundY), sky);
+    // sun
+    c.drawCircle(const Offset(1010, 96), 58, Paint()..color = const Color(0xFFFFF6D0));
+    c.drawCircle(const Offset(1010, 96), 72, Paint()..color = const Color(0x33FFFFFF));
+
+    // hills behind, parallaxed a little
+    final par = camX * 0.35;
+    for (var i = -1; i < 9; i++) {
+      final x = i * 420.0 - par % 420;
+      c.drawOval(Rect.fromCenter(center: Offset(x + 210, groundY + 8), width: 420, height: 190),
+          Paint()..color = p.hillA);
+      c.drawOval(Rect.fromCenter(center: Offset(x + 300, groundY + 4), width: 300, height: 140),
+          Paint()..color = p.hillB);
+    }
+
+    c.save();
+    c.translate(-camX, 0);
+
+    // ground segments
+    for (final seg in level.ground) {
+      final x0 = seg[0], x1 = seg[1];
+      if (x1 < camX - 100 || x0 > camX + designW + 100) continue;
+      final w = x1 - x0;
+      c.drawRect(Rect.fromLTWH(x0, groundY, w, 400), Paint()..color = p.soil);
+      c.drawRect(Rect.fromLTWH(x0, groundY + 180, w, 220), Paint()..color = p.soilDark);
+      for (var r = 0; r < 4; r++) {
+        c.drawRect(Rect.fromLTWH(x0, groundY + 52 + r * 44, w, 3),
+            Paint()..color = p.soilDark.withValues(alpha: 0.5));
+      }
+      c.drawRect(Rect.fromLTWH(x0, groundY, w, 22), Paint()..color = p.grass);
+      c.drawRect(Rect.fromLTWH(x0, groundY + 18, w, 7), Paint()..color = p.grassDark);
+      // grass blades
+      for (var x = x0; x < x1; x += 13) {
+        final h = 7 + ((x.toInt() * 7) % 9);
+        c.drawPath(
+          Path()
+            ..moveTo(x - 3, groundY + 2)
+            ..lineTo(x + (((x.toInt()) % 2 == 0) ? 3 : -3), groundY + 2 - h)
+            ..lineTo(x + 3, groundY + 2)
+            ..close(),
+          Paint()..color = p.grass,
+        );
+      }
+      // a few trees for the farm read
+      for (var x = x0 + 90; x < x1 - 60; x += 260) {
+        c.drawRect(Rect.fromLTWH(x - 5, groundY - 96, 10, 96), Paint()..color = const Color(0xFF7A5230));
+        c.drawCircle(Offset(x, groundY - 110), 40, Paint()..color = p.tree);
+        c.drawCircle(Offset(x - 26, groundY - 92), 28, Paint()..color = p.frond);
+        c.drawCircle(Offset(x + 26, groundY - 92), 28, Paint()..color = p.frond);
+      }
+    }
+
+    // canal: a real cut with walls, water inside and reeds on the lip
+    for (final wtr in level.water) {
+      final x0 = wtr[0], x1 = wtr[1], w = x1 - x0;
+      if (x1 < camX - 100 || x0 > camX + designW + 100) continue;
+      const lip = groundY + 32;
+      c.drawRect(Rect.fromLTWH(x0, groundY, w, 360), Paint()..color = p.soilDark.withValues(alpha: 0.85));
+      c.drawRect(Rect.fromLTWH(x0, groundY, 14, 360), Paint()..color = p.soilDark);
+      c.drawRect(Rect.fromLTWH(x1 - 14, groundY, 14, 360), Paint()..color = p.soilDark);
+      c.drawRect(Rect.fromLTWH(x0 + 14, lip, w - 28, 340), Paint()..color = p.water);
+      c.drawRect(Rect.fromLTWH(x0 + 14, lip, w - 28, 10), Paint()..color = p.waterTop);
+      c.drawRect(Rect.fromLTWH(x0 - 16, groundY - 2, 30, 14), Paint()..color = p.grass);
+      c.drawRect(Rect.fromLTWH(x1 - 14, groundY - 2, 30, 14), Paint()..color = p.grass);
+      for (var i = 0; i < 4; i++) {
+        final rx = x0 + 6 + i * 7.0;
+        c.drawRect(Rect.fromLTWH(rx, groundY - 34, 3, 34), Paint()..color = p.reed);
+      }
+    }
+
+    // platforms
+    for (final pl in level.platforms) {
+      final px = pl[0], py = pl[1], pw = pl[2];
+      if (px < camX - 200 || px > camX + designW + 200) continue;
+      c.drawRect(Rect.fromLTWH(px - pw / 2, py - 16, pw, 32), Paint()..color = p.platform);
+      c.drawRect(Rect.fromLTWH(px - pw / 2, py - 22, pw, 8),
+          Paint()..color = const Color(0xFFFFE28A));
+    }
+
+    // coins
+    for (var i = 0; i < level.coins.length; i++) {
+      if (eaten.contains(i)) continue;
+      final co = level.coins[i];
+      if (co.dx < camX - 60 || co.dx > camX + designW + 60) continue;
+      c.drawCircle(co, 13, Paint()..color = const Color(0xFFFFD23F));
+      c.drawCircle(co, 8, Paint()..color = const Color(0xFFFFF0A8));
+    }
+
+    // insects
+    for (var i = 0; i < level.insects.length; i++) {
+      if (killed.contains(i)) continue;
+      final ix = level.insects[i].dx + math.sin(t * 1.6 + i) * 70;
+      final iy = level.insects[i].dy;
+      c.drawOval(Rect.fromCenter(center: Offset(ix, iy), width: 44, height: 26),
+          Paint()..color = const Color(0xFF6B3B22));
+      c.drawCircle(Offset(ix - 14, iy - 8), 4, Paint()..color = const Color(0xFF2A1710));
+      c.drawCircle(Offset(ix + 14, iy - 8), 4, Paint()..color = const Color(0xFF2A1710));
+    }
+
+    // flag
+    c.drawRect(Rect.fromLTWH(level.flagX - 4, groundY - 120, 8, 120),
+        Paint()..color = const Color(0xFFEDEDED));
+    c.drawPath(
+      Path()
+        ..moveTo(level.flagX + 4, groundY - 120)
+        ..lineTo(level.flagX + 64, groundY - 102)
+        ..lineTo(level.flagX + 4, groundY - 84)
+        ..close(),
+      Paint()..color = const Color(0xFFD93636),
+    );
+
+    _drawHero(c);
+    c.restore();
+  }
+
+  void _drawHero(Canvas c) {
+    final blink = invuln > 0 && (t * 12).floor() % 2 == 0;
+    c.save();
+    c.translate(hx, hy);
+    if (!facingRight) c.scale(-1, 1);
+    if (blink) c.translate(0, 0);
+    final skin = Paint()..color = const Color(0xFFB98052);
+    final robe = Paint()..color = const Color(0xFFF7F7F2);
+    final sash = Paint()..color = const Color(0xFFD23B2E);
+    final ink = Paint()..color = const Color(0xFF241A12);
+
+    // legs
+    c.drawRect(const Rect.fromLTWH(-14, -26, 10, 26), ink);
+    c.drawRect(const Rect.fromLTWH(4, -26, 10, 26), ink);
+    // galabeya
+    c.drawPath(
+      Path()
+        ..moveTo(-17, -22)
+        ..lineTo(17, -22)
+        ..lineTo(21, -78)
+        ..lineTo(-21, -78)
+        ..close(),
+      robe,
+    );
+    // sash
+    c.drawRect(const Rect.fromLTWH(-18, -52, 36, 9), sash);
+    // arms
+    c.drawRect(const Rect.fromLTWH(-25, -76, 9, 26), robe);
+    // head
+    c.drawCircle(const Offset(0, -92), 15, skin);
+    // taqibi (white cap) and turban band
+    c.drawPath(
+      Path()
+        ..moveTo(-16, -96)
+        ..lineTo(16, -96)
+        ..lineTo(13, -110)
+        ..lineTo(-13, -110)
+        ..close(),
+      robe,
+    );
+    // moustache
+    c.drawRect(const Rect.fromLTWH(-8, -86, 16, 4), ink);
+    // eye
+    c.drawCircle(const Offset(5, -94), 2.2, ink);
+
+    // hoe
+    c.save();
+    c.translate(18, -70);
+    c.rotate(swing > 0 ? (-0.9 + (0.34 - swing) * 4.2) : -0.35);
+    c.drawRect(const Rect.fromLTWH(-3, 0, 6, 74), const Color(0xFF8A5A32).toPaint());
+    c.drawRect(const Rect.fromLTWH(-14, 66, 26, 12), const Color(0xFFB9BCC2).toPaint());
+    c.restore();
+    c.restore();
+  }
+
+  void _drawHud(Canvas c) {
+    // hearts
+    for (var i = 0; i < 3; i++) {
+      final filled = i < hearts;
+      final r = Rect.fromLTWH(24 + i * 44, 18, 34, 30);
+      c.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(7)),
+          Paint()..color = filled ? const Color(0xFFE23B3B) : const Color(0x55FFFFFF));
+    }
+    // level label
+    _text(c, level.label, const Offset(designW / 2, 44), 30, Colors.white,
+        align: TextAlign.center, weight: FontWeight.w700);
+    // straw pill
+    final pill = RRect.fromRectAndRadius(
+        Rect.fromLTWH(designW - 230, 22, 200, 58), const Radius.circular(18));
+    c.drawRRect(pill, Paint()..color = const Color(0xE01E1B16));
+    _text(c, 'قش $straw', Offset(designW - 130, 32), 30, Colors.white,
+        align: TextAlign.center, weight: FontWeight.w700);
+
+    // touch controls
+    final btn = Paint()..color = const Color(0xCC1E1B16);
+    final edge = Paint()
+      ..color = const Color(0x55FFFFFF)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2;
+    void roundBtn(double x, double y, double w, double h, String label, {double fs = 26}) {
+      final r = RRect.fromRectAndRadius(Rect.fromLTWH(x, y, w, h), const Radius.circular(18));
+      c.drawRRect(r, btn);
+      c.drawRRect(r, edge);
+      _text(c, label, Offset(x + w / 2, y + h / 2 - fs * 0.72), fs, Colors.white,
+          align: TextAlign.center, weight: FontWeight.w700);
+    }
+
+    roundBtn(24, designH - 150, 96, 118, '<', fs: 34);
+    roundBtn(136, designH - 150, 96, 118, '>', fs: 34);
+    roundBtn(designW - 330, designH - 150, 140, 118, 'شوطة');
+    roundBtn(designW - 170, designH - 150, 140, 118, 'اقفز');
+
+    if (finished) {
+      final r = RRect.fromRectAndRadius(
+          Rect.fromCenter(center: const Offset(designW / 2, 300), width: 420, height: 150),
+          const Radius.circular(24));
+      c.drawRRect(r, Paint()..color = const Color(0xE61E1B16));
+      _text(c, banner, const Offset(designW / 2, 262), 44, Colors.white,
+          align: TextAlign.center, weight: FontWeight.w700);
+      _text(c, 'المرحلة اللي بعدها...', const Offset(designW / 2, 330), 22,
+          const Color(0xCCFFFFFF), align: TextAlign.center);
+    }
+  }
+
+  void _text(Canvas c, String s, Offset at, double size, Color color,
+      {TextAlign align = TextAlign.left,
+      FontWeight weight = FontWeight.w400,
+      double maxWidth = 900}) {
+    const f = true;
+    final tp = TextPainter(
+      text: TextSpan(
+        text: s,
+        style: TextStyle(
+          fontFamily: f == null ? null : 'Cairo',
+          fontSize: size,
+          color: color,
+          fontWeight: weight,
+        ),
+      ),
+      textDirection: TextDirection.rtl,
+      textAlign: align,
+    )..layout(maxWidth: maxWidth);
+    final dx = align == TextAlign.center ? at.dx - tp.width / 2 : at.dx;
+    tp.paint(c, Offset(dx, at.dy));
+  }
+}
+
+extension on Color {
+  Paint toPaint() => Paint()..color = this;
+}
