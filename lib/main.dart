@@ -24,19 +24,141 @@ class GeidiApp extends StatelessWidget {
             ? const ComparePage()
             : (Uri.base.queryParameters['roster'] ?? '0') == '1'
             ? const RosterPage()
-            : (Uri.base.queryParameters['probe'] ?? '0') == '0'
-                ? const GamePage()
-                : ProbePage(
+            : (Uri.base.queryParameters['probe'] ?? '0') != '0'
+                ? ProbePage(
                     layers: int.tryParse(
                             Uri.base.queryParameters['probe'] ?? '1') ??
-                        1),
+                        1)
+                : GamePage.homeEnabled
+                    ? const HomePage()
+                    : const GamePage(),
       );
 }
 
+// ------------------------------------------------------- the front door
+// Its own page, with no game canvas under it and no ticker running behind the
+// buttons: a plain Scaffold, a SafeArea, one Column, and the art in its own box
+// above them. The buttons are ordinary widgets in that Column, which is the
+// arrangement that actually takes a tap.
+class HomePage extends StatefulWidget {
+  const HomePage({super.key});
+  @override
+  State<HomePage> createState() => _HomePageState();
+}
+
+class _HomePageState extends State<HomePage> {
+  bool _font = false;
+  @override
+  void initState() {
+    super.initState();
+    _loadFont();
+  }
+
+  Future<void> _loadFont() async {
+    final loader = FontLoader('Cairo')
+      ..addFont(rootBundle.load('assets/fonts/Cairo.ttf'));
+    await loader.load();
+    if (mounted) setState(() => _font = true);
+  }
+
+  void _open(Widget page) {
+    Navigator.of(context).push(MaterialPageRoute(builder: (_) => page));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final titleSize = (MediaQuery.of(context).size.width * 0.105).clamp(28.0, 52.0);
+    return Scaffold(
+      backgroundColor: const Color(0xFF14200F),
+      body: Directionality(
+        textDirection: TextDirection.rtl,
+        child: SafeArea(
+          child: Column(
+            children: [
+              const SizedBox(height: 6),
+              Text('سوبر جعيدي',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                      fontFamily: _font ? 'Cairo' : null,
+                      fontSize: titleSize,
+                      height: 1.5,
+                      fontWeight: FontWeight.w900,
+                      color: const Color(0xFFFFF3D2),
+                      shadows: const [
+                        Shadow(color: Color(0xFF3B2412), offset: Offset(0, 3)),
+                        Shadow(
+                            color: Color(0x55240F05),
+                            offset: Offset(0, 7),
+                            blurRadius: 14),
+                      ])),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+                decoration: BoxDecoration(
+                  color: const Color(0xCC1E1B16),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(color: const Color(0xFF3A3227)),
+                ),
+                child: Text('مغامرة في أرض الصعيد',
+                    style: TextStyle(
+                        fontFamily: _font ? 'Cairo' : null,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: const Color(0xFFFFE7A8))),
+              ),
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (ctx, box) => CustomPaint(
+                    size: Size(box.maxWidth, box.maxHeight),
+                    painter: _HomePainter(
+                        t: 2.4,
+                        spec: cast[0],
+                        groundY: box.maxHeight * 0.84),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    geidiButton('ابدأ اللعبة',
+                        primary: true,
+                        onTap: () => _open(const GamePage(fromHome: true))),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: geidiButton('الدكان',
+                              onTap: () => _open(const GamePage(
+                                  startShop: true, fromHome: true))),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: geidiButton('المراحل',
+                              onTap: () => _open(const GamePage(
+                                  startSelect: true, fromHome: true))),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class GamePage extends StatefulWidget {
-  const GamePage({super.key});
   /// the front door is on by default; tests switch it off to frame the level
   static bool homeEnabled = true;
+  /// pushed from the home page, so رجوع goes back to it instead of closing a panel
+  final bool fromHome;
+  final bool startShop;
+  final bool startSelect;
+  const GamePage({super.key, this.fromHome = false, this.startShop = false, this.startSelect = false});
   @override
   State<GamePage> createState() => _GamePageState();
 }
@@ -50,8 +172,8 @@ class _GamePageState extends State<GamePage> {
     super.initState();
     game = GeidiGame();
     final q = Uri.base.queryParameters;
-    _selectOpen = q['sel'] == '1';
-    _shopOpen = q['shop'] == '1';
+    _selectOpen = q['sel'] == '1' || widget.startSelect;
+    _shopOpen = q['shop'] == '1' || widget.startShop;
     _loadFont();
   }
 
@@ -80,28 +202,10 @@ class _GamePageState extends State<GamePage> {
 
   bool _selectOpen = false;
   bool _shopOpen = false;
-  // default OFF so the live site always lands on something playable; the front
-  // door is reachable at ?home=1 while its pointer problem is being fixed
-  bool _homeOpen =
-      GamePage.homeEnabled && Uri.base.queryParameters['home'] == '1';
 
   @override
   Widget build(BuildContext context) {
-    game.paused = _selectOpen || _shopOpen || _homeOpen;
-    // The front door is its own page, not a layer over the game: a page with no
-    // game canvas under it is the one arrangement where the buttons take a tap.
-    if (_homeOpen) {
-      return Scaffold(
-        backgroundColor: const Color(0xFF0B0F14),
-        body: Stack(
-          children: [
-            _home(),
-            if (_selectOpen) _levelSelect(),
-            if (_shopOpen) _shop(),
-          ],
-        ),
-      );
-    }
+    game.paused = _selectOpen || _shopOpen;
     return Scaffold(
         backgroundColor: const Color(0xFF0B0F14),
         body: Stack(
@@ -115,7 +219,7 @@ class _GamePageState extends State<GamePage> {
                 child: GameWidget(game: game),
               ),
             ),
-            if (!_selectOpen && !_shopOpen && !_homeOpen)
+            if (!_selectOpen && !_shopOpen)
               Positioned(
                 top: 96,
                 left: 14,
@@ -139,156 +243,6 @@ class _GamePageState extends State<GamePage> {
         ),
       );
   }
-
-  void _startGame() {
-    setState(() => _homeOpen = false);
-    game.stopAllAudio();
-  }
-
-  // The front door: title, Geidi himself, and the three ways in.
-  Widget _home() => Positioned.fill(
-        child: Directionality(
-          textDirection: TextDirection.rtl,
-          child: LayoutBuilder(builder: (ctx, box) {
-            final titleSize = (box.maxWidth * 0.10).clamp(26.0, 54.0);
-            final landscape = box.maxWidth > box.maxHeight;
-            final groundY = landscape ? box.maxHeight - 74 : box.maxHeight * 0.80;
-            return Stack(
-              children: [
-                Positioned.fill(child: _HomeArt(spec: cast[game.charIndex], groundY: groundY)),
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  child: SafeArea(
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 10),
-                      child: Column(
-                        children: [
-                          const SizedBox(height: 8),
-                          Text('سوبر جعيدي',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                  fontFamily: 'Cairo',
-                                  fontSize: titleSize,
-                                  height: 1.55,
-                                  fontWeight: FontWeight.w900,
-                                  color: const Color(0xFFFFF3D2),
-                                  shadows: const [
-                                    Shadow(
-                                        color: Color(0xFF3B2412),
-                                        offset: Offset(0, 3)),
-                                    Shadow(
-                                        color: Color(0x55240F05),
-                                        offset: Offset(0, 7),
-                                        blurRadius: 14),
-                                  ])),
-                          SizedBox(height: titleSize * 0.62),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                                horizontal: 14, vertical: 6),
-                            decoration: BoxDecoration(
-                              color: const Color(0xCC1E1B16),
-                              borderRadius: BorderRadius.circular(999),
-                              border:
-                                  Border.all(color: const Color(0xFF3A3227)),
-                            ),
-                            child: const Text('مغامرة في أرض الصعيد',
-                                style: TextStyle(
-                                    fontFamily: 'Cairo',
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w700,
-                                    color: Color(0xFFFFE7A8))),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  top: 10,
-                  right: 12,
-                  child: SafeArea(
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                          horizontal: 12, vertical: 6),
-                      decoration: BoxDecoration(
-                        color: const Color(0xE61E1B16),
-                        borderRadius: BorderRadius.circular(14),
-                        border: Border.all(color: const Color(0xFF3A3227)),
-                      ),
-                      child: Text('قش ${game.straw}',
-                          style: const TextStyle(
-                              fontFamily: 'Cairo',
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                              color: Colors.white)),
-                    ),
-                  ),
-                ),
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: SafeArea(
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(20, 0, 20, landscape ? 12 : 20),
-                      child: landscape
-                          ? Row(
-                              children: [
-                                Expanded(
-                                  flex: 2,
-                                  child: geidiButton('ابدأ اللعبة',
-                                      primary: true, compact: true, onTap: _startGame),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: geidiButton('الدكان', compact: true, onTap: () {
-                                    game.stopAllAudio();
-                                    setState(() => _shopOpen = true);
-                                  }),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: geidiButton('المراحل', compact: true, onTap: () {
-                                    game.stopAllAudio();
-                                    setState(() => _selectOpen = true);
-                                  }),
-                                ),
-                              ],
-                            )
-                          : Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                geidiButton('ابدأ اللعبة', primary: true, onTap: _startGame),
-                                const SizedBox(height: 10),
-                                Row(
-                                  children: [
-                                    Expanded(
-                                      child: geidiButton('الدكان', onTap: () {
-                                        game.stopAllAudio();
-                                        setState(() => _shopOpen = true);
-                                      }),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: geidiButton('المراحل', onTap: () {
-                                        game.stopAllAudio();
-                                        setState(() => _selectOpen = true);
-                                      }),
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                    ),
-                  ),
-                ),
-              ],
-            );
-          }),
-        ),
-      );
 
   Widget _roundButton(String label, VoidCallback onTap) => ElevatedButton(
         onPressed: onTap,
@@ -324,7 +278,13 @@ class _GamePageState extends State<GamePage> {
                               color: Colors.white,
                               fontWeight: FontWeight.w700)),
                     ),
-                    _roundButton('رجوع', () => setState(() => _shopOpen = false)),
+                    _roundButton('رجوع', () {
+                      if (widget.fromHome) {
+                        Navigator.of(context).pop();
+                      } else {
+                        setState(() => _shopOpen = false);
+                      }
+                    }),
                   ],
                 ),
                 const SizedBox(height: 14),
@@ -418,7 +378,7 @@ class _GamePageState extends State<GamePage> {
             children: [
           SizedBox(
             width: 106,
-            height: 112,
+            height: 126,
             child: CustomPaint(painter: CharThumb(spec: spec)),
           ),
           const SizedBox(width: 12),
@@ -505,7 +465,13 @@ class _GamePageState extends State<GamePage> {
                             color: Colors.white,
                             fontWeight: FontWeight.w700)),
                   ),
-                  _roundButton('رجوع', () => setState(() => _selectOpen = false)),
+                  _roundButton('رجوع', () {
+                    if (widget.fromHome) {
+                      Navigator.of(context).pop();
+                    } else {
+                      setState(() => _selectOpen = false);
+                    }
+                  }),
                 ],
               ),
               const SizedBox(height: 18),
@@ -520,10 +486,7 @@ class _GamePageState extends State<GamePage> {
                       padding: const EdgeInsets.only(left: 10),
                       child: _levelCard('${i + 1}', true, () {
                         game.startLevel(i);
-                        setState(() {
-                          _selectOpen = false;
-                          _homeOpen = false;
-                        });
+                        setState(() => _selectOpen = false);
                       }),
                     ),
                 ],
@@ -1090,6 +1053,9 @@ class CharSpec {
   final int carry; // 0 hoe, 1 stick, 2 bucket, 3 head basket, 4 melon, 5 sling, 6 cane
   final int beard; // 0 none, 1 moustache, 2 full beard
   final bool longDress;
+  final bool child; // rounder cheeks, bigger eyes, short body
+  final bool old; // lined brow, softer lid
+  final bool woman; // narrower shoulders, longer flared dress, softer jaw
   final Color hair;
   // ability: every one of these is a lever on a system the game already has,
   // so it is felt in the first seconds of a level and cannot rot
@@ -1111,6 +1077,9 @@ class CharSpec {
       this.carry = 0,
       this.beard = 1,
       this.longDress = true,
+      this.child = false,
+      this.old = false,
+      this.woman = false,
       this.hair = const Color(0xFF2A1B12),
       this.ab = 'متوازن',
       this.magnetMul = 1.0,
@@ -1135,15 +1104,15 @@ const List<CharSpec> cast = [
       outfit: 1, feet: 1, hair: Color(0xFF241812), ab: 'سرعة'),
   CharSpec('عم صابر', 'قلبه زيادة، وبيطلع من الترعة على طول', 40, Color(0xFFD9CFB4),
       Color(0xFF3C7A46), Color(0xFFC98B57), 0.9, 1.0, 4,
-      hScale: 0.84, wScale: 1.14, head: 1, carry: 1, beard: 2,
+      hScale: 0.84, wScale: 1.14, head: 1, carry: 1, beard: 2, old: true,
       outfit: 2, feet: 1, stoop: 0.10, hair: Color(0xFFF2EDE4),
       ab: 'عصاية', wadeMul: 0.3),
   CharSpec('ست أمينة', 'شوطتها أطول، بتوصل أبعد', 80, Color(0xFFF6E7D8),
       Color(0xFFB3508C), Color(0xFFD99E6B), 1.0, 1.4, 3,
-      wScale: 0.96, head: 2, beard: 0, ab: 'مدى'),
+      wScale: 0.96, head: 2, carry: 2, beard: 0, woman: true, ab: 'مدى'),
   CharSpec('نور', 'بتشد القش من بعيد، بس قلبها ضعيف', 130, Color(0xFFF8DDE8),
       Color(0xFFC64B7D), Color(0xFFE0AC7C), 1.26, 0.95, 2,
-      hScale: 0.66, wScale: 0.86, head: 3, carry: 2, beard: 0,
+      hScale: 0.66, wScale: 0.86, head: 3, carry: 5, beard: 0, child: true,
       longDress: false, hair: Color(0xFF3A2418), ab: 'مغناطيس', magnetMul: 2.1),
   CharSpec('رجب الطويل', 'طول إيده، بيوصل من بعيد خالص', 190, Color(0xFFE7E1CF),
       Color(0xFF2F5F8F), Color(0xFFB87F4F), 0.95, 1.5, 3,
@@ -1151,19 +1120,19 @@ const List<CharSpec> cast = [
       outfit: 3, feet: 0, hair: Color(0xFF3A2418), ab: 'مدى'),
   CharSpec('الست فاطمة', 'السلسلة بتفضل شغالة معاها أطول', 260,
       Color(0xFFEFE3D0), Color(0xFF9B4A2F), Color(0xFFD99E6B), 0.86, 1.1, 4,
-      hScale: 1.06, head: 2, carry: 3, beard: 0, ab: 'سلسلة',
+      hScale: 1.06, head: 2, carry: 3, beard: 0, woman: true, ab: 'سلسلة',
       streakMul: 2.0),
   CharSpec('حسن البطيخ', 'بيكسر الصناديق بجسمه من غير شطبة', 340,
       Color(0xFFDCEBD6), Color(0xFF2F6B34), Color(0xFFB87F4F), 0.82, 1.0, 5,
-      hScale: 0.97, wScale: 1.28, carry: 4, beard: 1, ab: 'صندوق',
+      hScale: 0.97, wScale: 1.28, head: 6, carry: 4, beard: 1, ab: 'صندوق',
       crateTouch: true),
   CharSpec('توحه', 'أسرع واحد وبينط عالي، وقلبه صغير', 430, Color(0xFFF3E2C4),
       Color(0xFFD0762B), Color(0xFFE0AC7C), 1.3, 0.9, 2,
-      hScale: 0.72, wScale: 0.9, head: 3, carry: 5, beard: 0,
+      hScale: 0.72, wScale: 0.9, head: 3, carry: 5, beard: 0, child: true,
       longDress: false, hair: Color(0xFF2A1B12), ab: 'قفزة', jumpMul: 1.16),
   CharSpec('العمدة', 'بيبدأ المرحلة بقوة، وبيمشي بشويش', 540, Color(0xFFEFE6D2),
       Color(0xFF5B3A7E), Color(0xFFC98B57), 0.85, 1.2, 5,
-      hScale: 1.04, wScale: 1.2, head: 4, carry: 6, beard: 2,
+      hScale: 1.04, wScale: 1.2, head: 4, carry: 6, beard: 2, old: true,
       hair: Color(0xFFB9B0A2), ab: 'بداية قوية', startPower: 1),
 ];
 
@@ -1451,8 +1420,8 @@ class GeidiGame extends FlameGame {
   double _bandHeight(Size sz) {
     final portrait = sz.height > sz.width;
     return portrait
-        ? (sz.height * 0.22).clamp(150.0, 200.0)
-        : (sz.height * 0.24).clamp(96.0, 170.0);
+        ? (sz.height * 0.205).clamp(138.0, 186.0)
+        : (sz.height * 0.225).clamp(92.0, 160.0);
   }
 
   double _viewWidth(Size sz) => sz.height > sz.width ? 640.0 : 1180.0;
@@ -1472,10 +1441,10 @@ class GeidiGame extends FlameGame {
     // Two buttons on each side. The radius is the largest that still leaves a
     // gap between the pair and a margin to the screen edge, so the row stays
     // even in portrait and in landscape.
-    const gap = 10.0, edge = 14.0;
-    var r = math.min(band * 0.40, (sz.width / 2 - 2 * edge - gap) / 4);
-    r = r.clamp(22.0, 58.0);
-    final cy = trayTop + band * 0.40;
+    const gap = 10.0, edge = 10.0;
+    var r = math.min(band * 0.34, (sz.width / 2 - 2 * edge - gap) / 4);
+    r = r.clamp(19.0, 50.0);
+    final cy = trayTop + band * 0.42;
     final x1 = edge + r;
     final x2 = edge + 3 * r + gap;
     return [
@@ -1490,9 +1459,9 @@ class GeidiGame extends FlameGame {
   (Offset, double) _stick(Size sz) {
     final band = _bandHeight(sz);
     final trayTop = sz.height - band;
-    const edge = 14.0, gap = 10.0;
-    final rr = math.min(band * 0.44, (sz.width * 0.5 - 2 * edge - gap) / 2).clamp(26.0, 74.0);
-    return (Offset(edge + rr, trayTop + band * 0.42), rr);
+    const edge = 10.0, gap = 10.0;
+    final rr = math.min(band * 0.375, (sz.width * 0.5 - 2 * edge - gap) / 2).clamp(22.0, 63.0);
+    return (Offset(edge + rr, trayTop + band * 0.44), rr);
   }
 
   void onPointer(List<Offset> points, bool isDown) {
@@ -2394,15 +2363,14 @@ class GeidiGame extends FlameGame {
         Paint()..color = _darken(hc, 0.12));
   }
 
-  void _drawHero(Canvas c) => drawHeroReal(c,
+  void _drawHero(Canvas c) => drawHeroStyle(c,
         me: me,
         at: Offset(hx, hy),
         t: t,
         vx: vx,
-        vy: vy,
         onGround: onGround,
         facingRight: facingRight,
-        swing: swing);
+        style: 3);
 
   void _drawHud(Canvas c, Size sz, Rect gr) {
     final band = _bandHeight(sz);
@@ -2741,7 +2709,8 @@ class _HomePainter extends CustomPainter {
     }
 
     final scale = ((groundY - (h > w ? h * 0.24 : h * 0.42)) / 100).clamp(1.1, 2.3);
-    drawGeidi(canvas, me: spec, at: Offset(w * 0.5, gy + 4), t: t, hoeTilt: 0.45, scale: scale);
+    drawHeroStyle(canvas,
+        me: spec, at: Offset(w * 0.5, gy + 4), t: t, vx: 30, scale: scale, style: 3);
   }
 
   void _palm(Canvas c, double x, double baseY, double height, double sc) {
@@ -2882,19 +2851,20 @@ class CharThumb extends CustomPainter {
   final CharSpec spec;
   @override
   void paint(Canvas c, Size s) {
-    final k = math.min(s.width / 96, s.height / 118);
+    final k = math.min(s.width / 92, s.height / 106);
     c.drawOval(
         Rect.fromCenter(
             center: Offset(s.width / 2, s.height - 5),
             width: 54 * k,
             height: 12 * k),
         Paint()..color = const Color(0x33000000));
-    drawGeidi(c,
+    drawHeroStyle(c,
         me: spec,
         at: Offset(s.width / 2, s.height - 5),
         t: 0,
-        hoeTilt: -0.28,
-        scale: k);
+        vx: 30,
+        scale: k,
+        style: 3);
   }
 
   @override
@@ -3572,7 +3542,9 @@ class _ComparePainter extends CustomPainter {
 }
 
 // ------------------------------------------------------- three directions
-// ?dir=1 ink cartoon, ?dir=2 painted, ?dir=3 depth shaded, ?dir=0 all three
+// ?dir=1 ink cartoon, ?dir=2 painted, ?dir=3 depth shaded, ?dir=4 chibi,
+// ?dir=5 folk art, ?dir=6 paper cut, ?dir=7 watercolour; ?dir=0 the first
+// three on one sheet, ?dir=8 the four new ones
 // on one sheet. Each panel shows the character full size, the same at the size
 // he appears in the level, and the old drawing at level size for reference.
 class DirPage extends StatefulWidget {
@@ -3629,7 +3601,15 @@ class _DirPainter extends CustomPainter {
   final int dir;
   final bool font;
 
-  static const _names = ['أ — كرتون مرسوم', 'ب — مرسوم شبه واقعي', 'ج — ستايل متدرج'];
+  static const _names = [
+    'أ — كرتون مرسوم',
+    'ب — مرسوم شبه واقعي',
+    'ج — ستايل متدرج',
+    'د — شيبّي',
+    'هـ — فن شعبي مصري',
+    'و — قصاصات ورق',
+    'ز — ألوان مائية',
+  ];
 
   void _label(Canvas c, String text, Offset at, double size, {Color col = Colors.white}) {
     final tp = TextPainter(
@@ -3650,9 +3630,11 @@ class _DirPainter extends CustomPainter {
     final w = size.width, h = size.height;
     canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xFF14200F));
 
-    final rows = dir == 0 ? 3 : 1;
+    // dir 0 is the first three on one sheet, dir 8 the four new ones
+    final sheet = dir == 0 || dir == 8;
+    final rows = dir == 8 ? 4 : (dir == 0 ? 3 : 1);
     for (var r = 0; r < rows; r++) {
-      final style = dir == 0 ? r : dir - 1;
+      final style = sheet ? (dir == 8 ? 3 + r : r) : dir - 1;
       final top = h * r / rows;
       final rowH = h / rows;
       final groundY = top + rowH * 0.86;
@@ -3664,10 +3646,10 @@ class _DirPainter extends CustomPainter {
           Paint()..color = fieldPal.grass);
 
       _label(canvas, _names[style], Offset(w * 0.5, top + rowH * 0.10),
-          rows == 3 ? 17 : 24, col: const Color(0xFFFFE7A8));
+          rows > 1 ? (rows == 4 ? 15 : 17) : 24, col: const Color(0xFFFFE7A8));
 
       // full size
-      drawHeroReal(canvas,
+      drawHeroStyle(canvas,
           me: cast[0],
           at: Offset(w * 0.20, groundY),
           t: t,
@@ -3679,7 +3661,7 @@ class _DirPainter extends CustomPainter {
 
       // at level size
       final levelScale = rowH / 520;
-      drawHeroReal(canvas,
+      drawHeroStyle(canvas,
           me: cast[0],
           at: Offset(w * 0.52, groundY),
           t: t,
@@ -3700,4 +3682,1290 @@ class _DirPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _DirPainter old) =>
       old.t != t || old.dir != dir || old.font != font;
+}
+
+// ------------------------------------------------------- directions D..G
+// Four more looks, built as different sets of shapes rather than the same
+// anatomy relit. D chibi (a third of the height is head), E flat Egyptian folk
+// art seen from the side, F stacked paper with a shadow under every layer,
+// G watercolour with a wobbling ink line.
+
+void drawHeroStyle(
+  Canvas c, {
+  required CharSpec me,
+  required Offset at,
+  double t = 0,
+  double vx = 0,
+  bool onGround = true,
+  bool facingRight = true,
+  double scale = 1,
+  int style = 0,
+}) {
+  if (style <= 2) {
+    drawHeroReal(c,
+        me: me,
+        at: at,
+        t: t,
+        vx: vx,
+        onGround: onGround,
+        facingRight: facingRight,
+        scale: scale,
+        style: style);
+    return;
+  }
+  final moving = vx.abs() > 8;
+  final spd = (vx.abs() / 320).clamp(0.0, 1.6);
+  final phase = t * 9.5 * (moving ? (0.55 + spd) : 0.0);
+  final bob = moving ? math.sin(phase * 2) * 1.2 : math.sin(t * 1.6) * 0.8;
+  c.save();
+  c.translate(at.dx, at.dy);
+  if (scale != 1) c.scale(scale);
+  if (!facingRight) c.scale(-1, 1);
+  if (onGround) {
+    c.drawOval(Rect.fromCenter(center: const Offset(0, 1), width: 44, height: 11),
+        Paint()..color = const Color(0x33000000));
+  }
+  switch (style) {
+    case 3:
+      _chibi(c, me, t, moving, phase, bob);
+      break;
+    case 4:
+      _folk(c, me, t, moving, phase, bob);
+      break;
+    case 5:
+      _paper(c, me, t, moving, phase, bob);
+      break;
+    default:
+      _water(c, me, t, moving, phase, bob);
+      break;
+  }
+  c.restore();
+}
+
+// ---- D. chibi: head is a third of him, small body, big readable face.
+// The body scales per character and the head does not, so a child, a normal
+// adult and a heavy old man read apart in the same rig. What a character is
+// (headwear, face, prop) lives above the shoulders and in the hands, because
+// at level size the body carries almost nothing.
+void _chibi(Canvas c, CharSpec me, double t, bool moving, double phase, double bob) {
+  final bh = me.hScale; // body height
+  final bw = me.wScale; // body width
+  final inkCol = const Color(0xFF2A1A10);
+  final line = Paint()
+    ..color = inkCol
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 2.6
+    ..strokeJoin = StrokeJoin.round
+    ..strokeCap = StrokeCap.round;
+  final robe = me.robe;
+  final robeSh = _shade(robe, 0.13);
+  final skin = me.skin;
+  final skinSh = _shade(skin, 0.14);
+  final sashC = me.sash;
+  final cream2 = const Color(0xFFF2E6C8);
+  final b = bob;
+
+  // ---- legs: fat stubs, feet flat, sandals
+  for (final back in [true, false]) {
+    final sw = moving ? math.sin(phase + (back ? math.pi : 0)) * 5.5 * bw : 0.0;
+    final hipX = (back ? -9.4 : 9.4) * bw;
+    final footX = hipX + sw;
+    final hipY = -20 * bh + b;
+    final leg = Path()
+      ..moveTo(hipX - 6.4 * bw, hipY)
+      ..lineTo(hipX + 6.4 * bw, hipY)
+      ..quadraticBezierTo(footX + 6.4 * bw, -8 * bh, footX + 5.8 * bw, -2)
+      ..lineTo(footX - 5.8 * bw, -2)
+      ..quadraticBezierTo(hipX - 6.4 * bw, -8 * bh, hipX - 6.4 * bw, hipY)
+      ..close();
+    c.drawPath(leg, Paint()..color = back ? skinSh : skin);
+    c.drawPath(leg, line);
+    final shoe = RRect.fromRectAndRadius(
+        Rect.fromLTWH(footX - 6 * bw, -2.6, 12.5 * bw, 5.0), const Radius.circular(2.4));
+    c.drawRRect(shoe,
+        Paint()..color = me.feet == 0 ? const Color(0xFF9A6B3C) : const Color(0xFF8A5A32));
+    c.drawRRect(shoe, line);
+    c.drawRect(Rect.fromLTWH(footX - 5.6 * bw, 0.6, 11.2 * bw, 1.8),
+        Paint()..color = const Color(0xFF4A2E18));
+    c.drawPath(
+        Path()
+          ..moveTo(footX - 2.6 * bw, -2.4)
+          ..lineTo(footX - 0.6 * bw, 2.2),
+        Paint()
+          ..color = const Color(0xFF3A2412)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.4);
+  }
+
+  // ---- the galabeya: short and round, so the head dominates
+  final hem = (me.woman ? -9.0 : -16.0) * bh;
+  final shoulderY = -48 * bh + b;
+  final shX = (me.woman ? 12.6 : 15.0) * bw;
+  final hipX2 = (me.woman ? 16.0 : 18.0) * bw;
+  final hemX = (me.woman ? 26.0 : 21.0) * bw;
+  final body = Path()
+    ..moveTo(-shX, shoulderY)
+    ..quadraticBezierTo(-hipX2, -34 * bh, -hemX, hem)
+    ..quadraticBezierTo(0, hem + (me.woman ? 5 : 7), hemX, hem)
+    ..quadraticBezierTo(hipX2, -34 * bh, shX, shoulderY)
+    ..quadraticBezierTo(0, shoulderY - 6, -shX, shoulderY)
+    ..close();
+  c.drawPath(body, Paint()..color = robe);
+  c.save();
+  c.clipPath(body);
+  c.drawRect(Rect.fromLTWH(5 * bw, shoulderY - 8, 40, 60), Paint()..color = robeSh);
+  if (me.outfit == 1) {
+    // shirt and trousers: a collar and a placket
+    c.drawRect(Rect.fromLTWH(-2, shoulderY + 2, 4, 22), Paint()..color = robeSh);
+  }
+  c.restore();
+  c.drawPath(body, line);
+
+  // ---- sash
+  final sash = Path()
+    ..moveTo(-13 * bw, -39 * bh + b)
+    ..lineTo(13 * bw, -39 * bh + b)
+    ..lineTo(14 * bw, -32 * bh + b)
+    ..lineTo(-14 * bw, -32 * bh + b)
+    ..close();
+  c.drawPath(sash, Paint()..color = sashC);
+  c.drawPath(sash, line);
+
+  // ---- arms: where the hands are depends on what he is holding
+  final armW = 8.0 * bw;
+  Offset handAt(bool back) {
+    final sw = moving ? math.sin(phase + (back ? 0 : math.pi)) * 0.5 : 0.0;
+    switch (me.carry) {
+      case 2: // water jar, both hands in front
+      case 4: // melon, both arms round it
+        return Offset((back ? 3.0 : 7.0) * bw, -30 * bh + b);
+      case 5: // hands on the hips
+        return Offset((back ? -11.0 : 11.0) * bw, -33 * bh + b);
+      case 0: // the hoe hand reaches out, clear of the sash
+        return Offset((back ? -12.5 : 16.5) * bw, -31 * bh + b);
+      case 3: // bundle on the head: one hand up steadying it
+        return back
+            ? Offset(-12.5 * bw, -33 * bh + b)
+            : Offset(10.0 * bw, -52 * bh + b);
+      default:
+        return Offset((back ? -12.5 : 12.5) * bw + math.sin(sw) * 8 * bw,
+            -33 * bh + b + math.cos(sw) * 2);
+    }
+  }
+
+  void drawArm(bool back) {
+    final sh = Offset((back ? -12.5 : 12.5) * bw, -45 * bh + b);
+    final hand = handAt(back);
+    final col = back ? robeSh : robe;
+    final skinC = back ? skinSh : skin;
+    final sleeve = Path()..moveTo(sh.dx, sh.dy)..lineTo(hand.dx, hand.dy);
+    c.drawPath(
+        sleeve,
+        Paint()
+          ..color = col
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = armW
+          ..strokeCap = StrokeCap.round);
+    c.drawCircle(hand, 4.3 * bw, Paint()..color = skinC);
+    if (!back) c.drawCircle(hand, 4.3 * bw, line);
+  }
+
+  drawArm(true);
+  drawArm(false);
+
+  // ---- head: fixed size while the body changes
+  final hr = 18.6 * (1 + (bw - 1) * 0.12);
+  final hc = Offset(0, -70 * bh + b);
+  final eyeY = hc.dy + (me.child ? 3.4 : 2.0);
+  final eyeW = (me.child ? 10.6 : 9.2) * (1 + (bw - 1) * 0.10);
+  final eyeH = me.child ? 12.6 : 11.0;
+  final eyeX = 6.6 * (1 + (bw - 1) * 0.16);
+  final pupil = me.child ? 3.5 : 3.0;
+
+  if (me.woman) {
+    c.drawOval(Rect.fromCenter(center: hc, width: (hr + 1.1) * 2.06, height: (hr + 1.1) * 1.96),
+        Paint()..color = inkCol);
+    c.drawOval(Rect.fromCenter(center: hc, width: hr * 2.06, height: hr * 1.96),
+        Paint()..color = skin);
+  } else {
+    c.drawCircle(hc, hr + 1.1, Paint()..color = inkCol);
+    c.drawCircle(hc, hr, Paint()..color = skin);
+  }
+  // ears
+  for (final s in [-1.0, 1.0]) {
+    c.drawCircle(Offset(s * (hr - 1), hc.dy + 2), 3.4, Paint()..color = skinSh);
+  }
+  // the big readable face
+  for (final ex in [-eyeX, eyeX]) {
+    c.drawOval(Rect.fromCenter(center: Offset(ex, eyeY), width: eyeW, height: eyeH),
+        Paint()..color = const Color(0xFFFDF7EA));
+    c.drawOval(Rect.fromCenter(center: Offset(ex, eyeY), width: eyeW, height: eyeH),
+        Paint()
+          ..color = const Color(0x33231A12)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.0);
+    c.drawCircle(Offset(ex + 1.3, eyeY), pupil, Paint()..color = inkCol);
+    c.drawCircle(Offset(ex + 1.3 + pupil * 0.35, eyeY - pupil * 0.45), pupil * 0.34,
+        Paint()..color = Colors.white);
+    // brow
+    c.drawRRect(
+        RRect.fromRectAndRadius(
+            Rect.fromCenter(
+                center: Offset(ex, eyeY - (me.child ? 8.6 : 7.6)),
+                width: eyeW * (me.woman ? 0.86 : 0.92),
+                height: me.woman ? 1.8 : (me.child ? 2.2 : 2.6)),
+            const Radius.circular(1.2)),
+        Paint()..color = me.hair);
+  }
+  if (me.old) {
+    // lined brow and a soft lid, the two things that read as age at this size
+    for (final ex in [-eyeX, eyeX]) {
+      c.drawPath(
+          Path()
+            ..moveTo(ex - eyeW * 0.5, eyeY - 12.4)
+            ..quadraticBezierTo(ex, eyeY - 14.2, ex + eyeW * 0.5, eyeY - 12.4),
+          Paint()
+            ..color = const Color(0x552A1B12)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.4);
+      c.drawPath(
+          Path()
+            ..moveTo(ex - eyeW * 0.5, eyeY - eyeH * 0.42)
+            ..quadraticBezierTo(ex, eyeY - eyeH * 0.62, ex + eyeW * 0.5, eyeY - eyeH * 0.42),
+          Paint()
+            ..color = const Color(0x442A1B12)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.3);
+    }
+  }
+  // cheeks
+  final cheek = me.child ? 4.6 : 3.4;
+  for (final ex in [-(eyeX + 3.6), eyeX + 3.6]) {
+    c.drawCircle(Offset(ex, eyeY + 7.0), cheek, Paint()..color = const Color(0x2ED06A4A));
+  }
+  // nose
+  c.drawPath(
+      Path()
+        ..moveTo(1.0, eyeY + 2.4)
+        ..lineTo(3.2, eyeY + 6.6)
+        ..lineTo(0.0, eyeY + 7.0)
+        ..close(),
+      Paint()..color = _shade(skin, 0.24));
+  // the beard first, so the moustache and the mouth stay in front of it
+  if (me.beard == 2) {
+    // a beard that sits on the jaw, so the eyes and nose stay clear
+    final beard = Path()
+      ..moveTo(-hr + 1.4, eyeY + 10.5)
+      ..quadraticBezierTo(0, eyeY + 8.5, hr - 1.4, eyeY + 10.5)
+      ..quadraticBezierTo(hr - 1.6, hc.dy + hr + 5.0, 0, hc.dy + hr + 9.5)
+      ..quadraticBezierTo(-hr + 1.6, hc.dy + hr + 5.0, -hr + 1.4, eyeY + 10.5)
+      ..close();
+    c.drawPath(beard, Paint()..color = me.hair);
+    c.drawPath(
+        beard,
+        Paint()
+          ..color = _shade(me.hair, 0.32)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6);
+    // a couple of strands, so it is hair and not a bib
+    for (final dx in [-hr * 0.45, hr * 0.45]) {
+      c.drawPath(
+          Path()
+            ..moveTo(dx, eyeY + 12.0)
+            ..quadraticBezierTo(dx * 1.15, hc.dy + hr * 0.75, dx * 0.7, hc.dy + hr + 3.0),
+          Paint()
+            ..color = _shade(me.hair, 0.22)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.2);
+    }
+  }
+  if (me.beard >= 1) {
+    c.drawPath(
+        Path()
+          ..moveTo(-8.4, eyeY + 11.0)
+          ..quadraticBezierTo(0, eyeY + 15.2, 8.4, eyeY + 11.0)
+          ..quadraticBezierTo(0, eyeY + 7.6, -8.4, eyeY + 11.0)
+          ..close(),
+        Paint()..color = me.beard == 2 ? _shade(me.hair, 0.26) : me.hair);
+  }
+  // mouth, only when a beard is not in the way of it
+  if (me.beard < 2) {
+    c.drawPath(
+        Path()
+          ..moveTo(-3.4, eyeY + 13.0)
+          ..quadraticBezierTo(0, eyeY + 15.2, 3.4, eyeY + 13.0),
+        Paint()
+          ..color = const Color(0xFF7A3A28)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.8
+          ..strokeCap = StrokeCap.round);
+  }
+
+  // ---- headwear: what sits on the head is half of who he is
+  void band(double dy, double wd, double ht, Color col) {
+    final p = Path()..addOval(Rect.fromCenter(center: Offset(0, hc.dy + dy), width: wd, height: ht));
+    c.drawPath(p, Paint()..color = col);
+    c.drawPath(p, line);
+  }
+
+  switch (me.head) {
+    case 1: // turban with the tail hanging down the back
+      for (var i = 0; i < 2; i++) {
+        band(-15.0 - i * 5.0, 46.0 - i * 6.0, 16, i.isEven ? robe : _shade(robe, 0.10));
+      }
+      c.drawPath(
+          Path()
+            ..moveTo(-17, hc.dy - 12)
+            ..quadraticBezierTo(-26, hc.dy + 6, -21, hc.dy + 22)
+            ..quadraticBezierTo(-18, hc.dy + 6, -13.5, hc.dy - 10)
+            ..close(),
+          Paint()..color = _shade(robe, 0.10));
+      break;
+    case 2: // headscarf: the colour of the sash, draped to the shoulders
+      final scarf = Path()
+        ..moveTo(-hr - 1.5, hc.dy + 9.0)
+        ..quadraticBezierTo(-hr - 4.5, hc.dy - hr - 4.0, 0, hc.dy - hr - 6.0)
+        ..quadraticBezierTo(hr + 4.5, hc.dy - hr - 4.0, hr + 1.5, hc.dy + 9.0)
+        ..quadraticBezierTo(hr * 0.2, hc.dy + 3.0, hr * 0.62, hc.dy - 2.0)
+        ..quadraticBezierTo(0, hc.dy - hr + 0.5, -hr * 0.62, hc.dy - 2.0)
+        ..quadraticBezierTo(-hr * 0.2, hc.dy + 3.0, -hr - 1.5, hc.dy + 9.0)
+        ..close();
+      c.drawPath(scarf, Paint()..color = sashC);
+      c.drawPath(
+          scarf,
+          Paint()
+            ..color = _shade(sashC, 0.35)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.2
+            ..strokeJoin = StrokeJoin.round);
+      // the fold where it is tied, and a tail over one shoulder
+      c.drawPath(
+          Path()
+            ..moveTo(-hr * 0.7, hc.dy - hr - 2.0)
+            ..quadraticBezierTo(0, hc.dy - hr + 1.5, hr * 0.7, hc.dy - hr - 2.0),
+          Paint()
+            ..color = _shade(sashC, 0.30)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.0);
+      c.drawPath(
+          Path()
+            ..moveTo(-hr - 1.0, hc.dy + 4.0)
+            ..quadraticBezierTo(-hr - 6.0, hc.dy + 12.0, -hr - 4.0, hc.dy + 20.0)
+            ..quadraticBezierTo(-hr - 1.5, hc.dy + 12.0, -hr * 0.4, hc.dy + 5.0)
+            ..close(),
+          Paint()..color = _shade(sashC, 0.14));
+      break;
+    case 3: // bare head with hair
+    case 5: // bare head, swept
+      final hairP = Path()
+        ..moveTo(-hr, hc.dy - 1)
+        ..quadraticBezierTo(-hr - 1, hc.dy - hr - 4, 0, hc.dy - hr - 4)
+        ..quadraticBezierTo(hr + 1, hc.dy - hr - 4, hr, hc.dy - 1)
+        ..quadraticBezierTo(hr * 0.6, hc.dy - 7, 0, hc.dy - 8)
+        ..quadraticBezierTo(-hr * 0.6, hc.dy - 7, -hr, hc.dy - 1)
+        ..close();
+      c.drawPath(hairP, Paint()..color = me.hair);
+      if (me.head == 5) {
+        c.drawPath(
+            Path()
+              ..moveTo(-hr * 0.9, hc.dy - 6)
+              ..quadraticBezierTo(-2, hc.dy - hr - 6, hr * 0.5, hc.dy - hr + 1)
+              ..quadraticBezierTo(0, hc.dy - hr - 1, -hr * 0.9, hc.dy - 6)
+              ..close(),
+            Paint()..color = me.hair);
+      }
+      break;
+    case 4: // tarboosh with a tassel
+      c.drawPath(
+          Path()
+            ..moveTo(-hr * 0.72, hc.dy - 6)
+            ..lineTo(hr * 0.72, hc.dy - 6)
+            ..lineTo(hr * 0.62, hc.dy - 20)
+            ..lineTo(-hr * 0.62, hc.dy - 20)
+            ..close(),
+          Paint()..color = const Color(0xFFA8332B));
+      c.drawPath(
+          Path()
+            ..moveTo(-hr * 0.72, hc.dy - 6)
+            ..lineTo(hr * 0.72, hc.dy - 6)
+            ..lineTo(hr * 0.62, hc.dy - 20)
+            ..lineTo(-hr * 0.62, hc.dy - 20)
+            ..close(),
+          line);
+      c.drawCircle(Offset(hr * 0.5, hc.dy - 22), 2.6, Paint()..color = const Color(0xFF2A2018));
+      break;
+    case 6: // small taqiyah, a dome with a rim
+      final cap = Path()
+        ..moveTo(-hr * 0.98, hc.dy - 8)
+        ..quadraticBezierTo(-hr * 0.92, hc.dy - hr - 5, 0, hc.dy - hr - 5)
+        ..quadraticBezierTo(hr * 0.92, hc.dy - hr - 5, hr * 0.98, hc.dy - 8)
+        ..quadraticBezierTo(0, hc.dy - 3, -hr * 0.98, hc.dy - 8)
+        ..close();
+      c.drawPath(cap, Paint()..color = cream2);
+      c.drawPath(cap, line);
+      c.drawPath(
+          Path()
+            ..moveTo(-hr * 0.98, hc.dy - 8)
+            ..quadraticBezierTo(0, hc.dy - 3, hr * 0.98, hc.dy - 8),
+          Paint()
+            ..color = _shade(cream2, 0.18)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.0);
+      break;
+    default: // turban, wrapped, knot at the side
+      for (var i = 0; i < 2; i++) {
+        band(-15.0 - i * 5.0, 46.0 - i * 6.0, 16, i.isEven ? robe : _shade(robe, 0.10));
+      }
+      for (var i = 0; i < 2; i++) {
+        c.drawPath(
+            Path()
+              ..moveTo(-19.0, hc.dy - 13.0 - i * 5.0)
+              ..quadraticBezierTo(0, hc.dy - 7.4 - i * 5.0, 19.0, hc.dy - 13.4 - i * 5.0),
+            Paint()
+              ..color = _shade(robe, 0.28)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.8
+              ..strokeCap = StrokeCap.round);
+      }
+      c.drawCircle(Offset(17, hc.dy - 16), 5.2, Paint()..color = sashC);
+      c.drawCircle(Offset(17, hc.dy - 16), 5.2, line);
+  }
+
+  // ---- what he carries
+  final fh = handAt(false);
+  final bhand = handAt(true);
+  switch (me.carry) {
+    case 0: // the hoe, held out to the side, its own angle and grip
+      c.save();
+      c.translate(fh.dx, fh.dy);
+      c.rotate(0.44);
+      final pole = Path()
+        ..moveTo(-2.2, -7)
+        ..lineTo(2.2, -7)
+        ..lineTo(2.8, 33 * bh + 2)
+        ..lineTo(-1.4, 33 * bh + 2)
+        ..close();
+      c.drawPath(pole, Paint()..color = const Color(0xFF7A5230));
+      c.drawPath(pole, line);
+      c.save();
+      c.translate(0, -7);
+      c.rotate(-0.55);
+      final blade = Path()
+        ..moveTo(-2, -3)
+        ..lineTo(15, -6)
+        ..lineTo(17, 0)
+        ..lineTo(-1, 4)
+        ..close();
+      c.drawPath(blade, Paint()..color = const Color(0xFF9AA0AC));
+      c.drawPath(blade, line);
+      c.restore();
+      c.restore();
+      break;
+    case 1: // a plain stick
+      c.save();
+      c.translate(fh.dx, fh.dy);
+      c.rotate(0.14);
+      c.drawPath(
+          Path()
+            ..moveTo(-1.8, -6)
+            ..lineTo(1.8, -6)
+            ..lineTo(2.2, 34 * bh)
+            ..lineTo(-1.4, 34 * bh)
+            ..close(),
+          Paint()..color = const Color(0xFF8A5A32));
+      c.restore();
+      break;
+    case 2: // a water jar, both hands round it
+      final jarC = Offset(fh.dx + 3, fh.dy + 4);
+      final jarP = Path()
+        ..moveTo(jarC.dx - 9, jarC.dy - 3)
+        ..quadraticBezierTo(jarC.dx - 12, jarC.dy + 12, jarC.dx, jarC.dy + 14)
+        ..quadraticBezierTo(jarC.dx + 12, jarC.dy + 12, jarC.dx + 9, jarC.dy - 3)
+        ..lineTo(jarC.dx + 5, jarC.dy - 6)
+        ..lineTo(jarC.dx - 5, jarC.dy - 6)
+        ..close();
+      c.drawPath(jarP, Paint()..color = const Color(0xFFC97A4A));
+      c.drawPath(jarP, line);
+      c.drawPath(
+          Path()
+            ..moveTo(jarC.dx - 9, jarC.dy - 3)
+            ..quadraticBezierTo(jarC.dx, jarC.dy + 1, jarC.dx + 9, jarC.dy - 3),
+          Paint()
+            ..color = const Color(0xFF8E4A28)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.4);
+      c.drawPath(
+          Path()
+            ..moveTo(jarC.dx - 5, jarC.dy - 6)
+            ..lineTo(jarC.dx - 4, jarC.dy - 10)
+            ..lineTo(jarC.dx + 4, jarC.dy - 10)
+            ..lineTo(jarC.dx + 5, jarC.dy - 6),
+          Paint()..color = const Color(0xFFB2653C));
+      c.drawPath(
+          Path()
+            ..moveTo(jarC.dx - 5, jarC.dy - 6)
+            ..lineTo(jarC.dx - 4, jarC.dy - 10)
+            ..lineTo(jarC.dx + 4, jarC.dy - 10)
+            ..lineTo(jarC.dx + 5, jarC.dy - 6),
+          line);
+      break;
+    case 3: // a bundle on the head, carried a little to one side
+      final bd = Offset(me.woman ? 5.0 : 0.0, hc.dy - hr - 14);
+      c.drawPath(
+          Path()
+            ..moveTo(bd.dx - 13, bd.dy + 4)
+            ..quadraticBezierTo(bd.dx - 12, bd.dy - 10, bd.dx, bd.dy - 11)
+            ..quadraticBezierTo(bd.dx + 12, bd.dy - 10, bd.dx + 13, bd.dy + 4)
+            ..quadraticBezierTo(bd.dx, bd.dy + 8, bd.dx - 13, bd.dy + 4)
+            ..close(),
+          Paint()..color = const Color(0xFFD9A05B));
+      c.drawPath(
+          Path()
+            ..moveTo(bd.dx - 13, bd.dy + 4)
+            ..quadraticBezierTo(bd.dx - 12, bd.dy - 10, bd.dx, bd.dy - 11)
+            ..quadraticBezierTo(bd.dx + 12, bd.dy - 10, bd.dx + 13, bd.dy + 4)
+            ..quadraticBezierTo(bd.dx, bd.dy + 8, bd.dx - 13, bd.dy + 4)
+            ..close(),
+          line);
+      c.drawPath(
+          Path()
+            ..moveTo(bd.dx - 8, bd.dy - 1)
+            ..lineTo(bd.dx + 8, bd.dy - 3),
+          Paint()
+            ..color = const Color(0xFF9A6B3C)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.0);
+      break;
+    case 4: // a melon held in front
+      final mc = Offset(fh.dx + 2, fh.dy + 2);
+      c.drawCircle(mc, 10.5, Paint()..color = const Color(0xFF3E8E43));
+      c.drawCircle(mc, 10.5, line);
+      for (final o in [-5.0, 0.0, 5.0]) {
+        c.drawPath(
+            Path()
+              ..moveTo(mc.dx + o, mc.dy - 9.4)
+              ..quadraticBezierTo(mc.dx + o * 1.5, mc.dy, mc.dx + o, mc.dy + 9.4),
+            Paint()
+              ..color = const Color(0xFF2A5F2E)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.8);
+      }
+      break;
+    case 6: // a cane with a curved head
+      c.save();
+      c.translate(fh.dx, fh.dy);
+      c.rotate(0.10);
+      c.drawPath(
+          Path()
+            ..moveTo(-1.8, -4)
+            ..lineTo(1.8, -4)
+            ..lineTo(2.2, 34 * bh)
+            ..lineTo(-1.4, 34 * bh)
+            ..close(),
+          Paint()..color = const Color(0xFF6B4526));
+      c.drawPath(
+          Path()
+            ..moveTo(0, -4)
+            ..quadraticBezierTo(-8, -8, -6, -1),
+          Paint()
+            ..color = const Color(0xFF6B4526)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3.6
+            ..strokeCap = StrokeCap.round);
+      c.restore();
+      break;
+    case 7: // a crate tucked under the arm
+      final cc = Offset(bhand.dx - 3, bhand.dy + 2);
+      c.drawPath(
+          Path()
+            ..moveTo(cc.dx - 9, cc.dy - 7)
+            ..lineTo(cc.dx + 9, cc.dy - 7)
+            ..lineTo(cc.dx + 9, cc.dy + 7)
+            ..lineTo(cc.dx - 9, cc.dy + 7)
+            ..close(),
+          Paint()..color = const Color(0xFFC08A4A));
+      c.drawPath(
+          Path()
+            ..moveTo(cc.dx - 9, cc.dy - 7)
+            ..lineTo(cc.dx + 9, cc.dy - 7)
+            ..lineTo(cc.dx + 9, cc.dy + 7)
+            ..lineTo(cc.dx - 9, cc.dy + 7)
+            ..close(),
+          line);
+      c.drawPath(
+          Path()
+            ..moveTo(cc.dx - 9, cc.dy)
+            ..lineTo(cc.dx + 9, cc.dy),
+          Paint()
+            ..color = const Color(0xFF8A5A32)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.6);
+      break;
+    case 8: // a bird cage hanging from the hand
+      final gc = Offset(fh.dx + 5, fh.dy + 20);
+      c.drawPath(
+          Path()
+            ..moveTo(fh.dx, fh.dy)
+            ..lineTo(gc.dx, gc.dy - 9),
+          Paint()
+            ..color = inkCol
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.6);
+      c.drawPath(
+          Path()
+            ..moveTo(gc.dx - 11, gc.dy + 11)
+            ..lineTo(gc.dx - 11, gc.dy - 3)
+            ..quadraticBezierTo(gc.dx, gc.dy - 17, gc.dx + 11, gc.dy - 3)
+            ..lineTo(gc.dx + 11, gc.dy + 11)
+            ..close(),
+          Paint()..color = const Color(0xFFE8C97A));
+      c.drawPath(
+          Path()
+            ..moveTo(gc.dx - 11, gc.dy + 11)
+            ..lineTo(gc.dx - 11, gc.dy - 3)
+            ..quadraticBezierTo(gc.dx, gc.dy - 17, gc.dx + 11, gc.dy - 3)
+            ..lineTo(gc.dx + 11, gc.dy + 11)
+            ..close(),
+          line);
+      for (final o in [-6.0, -2.0, 2.0, 6.0]) {
+        c.drawPath(
+            Path()
+              ..moveTo(gc.dx + o, gc.dy + 10)
+              ..lineTo(gc.dx + o, gc.dy - 8),
+            Paint()
+              ..color = const Color(0xFF9A7A38)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.2);
+      }
+      c.drawCircle(Offset(gc.dx, gc.dy + 5), 3.0, Paint()..color = const Color(0xFFC8452E));
+      break;
+    default:
+      break;
+  }
+}
+
+// ---- E. Egyptian folk art: flat, profile-facing, heavy even line, patterned
+// cloth, a limited earth palette, in the spirit of painted walls
+void _folk(Canvas c, CharSpec me, double t, bool moving, double phase, double bob) {
+  const inkC = Color(0xFF3A2314);
+  const cream = Color(0xFFF0E2BE);
+  const ochre = Color(0xFFC88A3A);
+  const brick = Color(0xFFA63A28);
+  const blue = Color(0xFF23507A);
+  final skin = Color.lerp(const Color(0xFFCB8B52), me.skin, 0.3)!;
+  final skinSh = _shade(skin, 0.12);
+  final b = bob * 0.7;
+  final line = Paint()
+    ..color = inkC
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 3.0
+    ..strokeJoin = StrokeJoin.round
+    ..strokeCap = StrokeCap.round;
+
+  // legs: two straight columns, flat feet, far one in shadow
+  for (final back in [true, false]) {
+    final sw = moving ? math.sin(phase + (back ? math.pi : 0)) * 3.0 : 0.0;
+    final x = back ? -7.0 : 6.0;
+    final footX = x + sw;
+    final leg = Path()
+      ..moveTo(x - 5.0, -26)
+      ..lineTo(x + 5.0, -26)
+      ..lineTo(footX + 5.0, -3)
+      ..lineTo(footX - 5.0, -3)
+      ..close();
+    c.drawPath(leg, Paint()..color = back ? skinSh : skin);
+    c.drawPath(leg, line);
+    final foot = Path()
+      ..moveTo(footX - 5.5, -3)
+      ..lineTo(footX + 5.5, -3)
+      ..lineTo(footX + 7.0, 0)
+      ..lineTo(footX - 7.0, 0)
+      ..close();
+    c.drawPath(foot, Paint()..color = const Color(0xFF6B4526));
+    c.drawPath(foot, line);
+  }
+
+  // the galabeya in profile: narrow, flaring to the hem
+  final hemY = -24.0;
+  final body = Path()
+    ..moveTo(-7, -78 + b)
+    ..lineTo(7, -78 + b)
+    ..quadraticBezierTo(11, -60, 12, -46)
+    ..lineTo(19, hemY)
+    ..lineTo(-15, hemY)
+    ..quadraticBezierTo(-11, -56, -7, -78 + b)
+    ..close();
+  c.drawPath(body, Paint()..color = cream);
+  c.drawPath(body, line);
+  // the back of the cloth in flat shade, a folk convention
+  c.save();
+  c.clipPath(body);
+  c.drawRect(const Rect.fromLTWH(-15, -80, 7, 60), Paint()..color = const Color(0x1A3A2314));
+  c.restore();
+
+  // hem band with a row of triangles
+  final bandTop = hemY - 8;
+  c.drawPath(
+      Path()
+        ..moveTo(-15.4, bandTop)
+        ..lineTo(19.4, bandTop)
+        ..lineTo(19, hemY)
+        ..lineTo(-15, hemY)
+        ..close(),
+      Paint()..color = ochre);
+  for (var i = 0; i < 6; i++) {
+    final x = -13.0 + i * 5.6;
+    c.drawPath(
+        Path()
+          ..moveTo(x, bandTop + 1.4)
+          ..lineTo(x + 2.6, bandTop + 6.4)
+          ..lineTo(x + 5.2, bandTop + 1.4)
+          ..close(),
+        Paint()..color = i.isEven ? brick : blue);
+  }
+  c.drawPath(
+      Path()
+        ..moveTo(-15.4, bandTop)
+        ..lineTo(19.4, bandTop),
+      line);
+
+  // sash: a red band across the middle with its own pattern
+  final sash = Path()
+    ..moveTo(-10, -56 + b)
+    ..lineTo(11, -54 + b)
+    ..lineTo(12, -45 + b)
+    ..lineTo(-11, -47 + b)
+    ..close();
+  c.drawPath(sash, Paint()..color = brick);
+  c.drawPath(sash, line);
+  for (var i = 0; i < 4; i++) {
+    final x = -7.0 + i * 4.6;
+    c.drawCircle(Offset(x, -50 + b), 1.5, Paint()..color = cream);
+  }
+
+  // one arm, in profile, in front
+  final sw = moving ? math.sin(phase) * 0.5 : 0.0;
+  final sh = Offset(6.0, -74 + b);
+  final hand = Offset(sh.dx + 11 + sw * 6, sh.dy + 20);
+  final armLine = Path()
+    ..moveTo(sh.dx, sh.dy)
+    ..lineTo(hand.dx, hand.dy);
+  c.drawPath(
+      armLine,
+      Paint()
+        ..color = inkC
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 11.6
+        ..strokeCap = StrokeCap.round);
+  c.drawPath(
+      armLine,
+      Paint()
+        ..color = cream
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 8.2
+        ..strokeCap = StrokeCap.round);
+  c.drawCircle(hand, 4.4, Paint()..color = skin);
+  c.drawCircle(hand, 4.4, line);
+  if (me.carry == 0) {
+    c.save();
+    c.translate(hand.dx, hand.dy);
+    c.rotate(-0.3);
+    final pole = Path()
+      ..moveTo(-2.4, -6)
+      ..lineTo(2.4, -6)
+      ..lineTo(3.0, 46)
+      ..lineTo(-1.8, 46)
+      ..close();
+    c.drawPath(pole, Paint()..color = const Color(0xFF8A5A32));
+    c.drawPath(pole, line);
+    c.save();
+    c.translate(0, -6);
+    c.rotate(-0.62);
+    final blade = Path()
+      ..moveTo(-3, -4)
+      ..lineTo(21, -7)
+      ..lineTo(24, 1)
+      ..lineTo(-2, 5)
+      ..close();
+    c.drawPath(blade, Paint()..color = const Color(0xFF8E949F));
+    c.drawPath(blade, line);
+    c.restore();
+    c.restore();
+  }
+
+  // head in profile, facing right
+  final head = Path()
+    ..moveTo(-10.5, -96 + b)
+    ..quadraticBezierTo(-13, -110 + b, 0, -110 + b)
+    ..quadraticBezierTo(11.5, -110 + b, 12.0, -99 + b)
+    ..lineTo(12.4, -95.6 + b)
+    ..lineTo(18.6, -93.0 + b)
+    ..lineTo(12.2, -90.6 + b)
+    ..lineTo(13.0, -88.4 + b)
+    ..lineTo(11.4, -84.2 + b)
+    ..quadraticBezierTo(4.5, -78.6 + b, -1.5, -80.2 + b)
+    ..lineTo(-9.4, -84 + b)
+    ..close();
+  c.drawPath(head, Paint()..color = skin);
+  c.drawPath(head, line);
+  // the eye, seen from the side
+  c.drawPath(
+      Path()
+        ..moveTo(2.6, -95.4 + b)
+        ..quadraticBezierTo(7.0, -99.2 + b, 11.0, -95.2 + b)
+        ..quadraticBezierTo(7.0, -91.8 + b, 2.6, -95.4 + b)
+        ..close(),
+      Paint()..color = const Color(0xFFFDF7EA));
+  c.drawPath(
+      Path()
+        ..moveTo(2.6, -95.4 + b)
+        ..quadraticBezierTo(7.0, -99.2 + b, 11.0, -95.2 + b),
+      Paint()
+        ..color = inkC
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.4
+        ..strokeCap = StrokeCap.round);
+  c.drawCircle(Offset(7.8, -95.2 + b), 2.6, Paint()..color = inkC);
+  // brow, heavy
+  c.drawPath(
+      Path()
+        ..moveTo(3.2, -99.0 + b)
+        ..quadraticBezierTo(7.4, -101.0 + b, 11.2, -98.6 + b),
+      Paint()
+        ..color = inkC
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.8
+        ..strokeCap = StrokeCap.round);
+  // moustache, flat and wide, a folk shape
+  c.drawPath(
+      Path()
+        ..moveTo(13.0, -90.0 + b)
+        ..quadraticBezierTo(15.4, -89.8 + b, 15.8, -88.8 + b)
+        ..quadraticBezierTo(12.2, -86.4 + b, 5.6, -87.0 + b)
+        ..quadraticBezierTo(9.0, -88.0 + b, 13.0, -90.0 + b)
+        ..close(),
+      Paint()..color = const Color(0xFF2A1B12));
+  // beard line along the jaw
+  c.drawPath(
+      Path()
+        ..moveTo(9.6, -84.4 + b)
+        ..quadraticBezierTo(4, -79.6 + b, -1.4, -80.6 + b),
+      Paint()
+        ..color = inkC
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.4
+        ..strokeCap = StrokeCap.round);
+
+  // turban: flat bands with a patterned edge, and a knot with a tail at the back
+  for (var i = 0; i < 2; i++) {
+    final dy = -104.4 - i * 4.4 + b;
+    final wd = 34.0 - i * 5.0;
+    c.drawOval(Rect.fromCenter(center: Offset(-1.0, dy), width: wd, height: 14),
+        Paint()..color = i.isEven ? cream : _shade(cream, 0.08));
+    c.drawOval(Rect.fromCenter(center: Offset(-1.0, dy), width: wd, height: 14), line);
+  }
+  // a line of small blue triangles on the turban band
+  for (var i = 0; i < 4; i++) {
+    final x = -12.0 + i * 6.4;
+    c.drawPath(
+        Path()
+          ..moveTo(x, -100.4 + b)
+          ..lineTo(x + 2.0, -97.6 + b)
+          ..lineTo(x + 4.0, -100.4 + b)
+          ..close(),
+        Paint()..color = blue);
+  }
+  c.drawCircle(Offset(-15.0, -99.0 + b), 4.4, Paint()..color = brick);
+  c.drawCircle(Offset(-15.0, -99.0 + b), 4.4, line);
+  c.drawPath(
+      Path()
+        ..moveTo(-16.5, -97.0 + b)
+        ..quadraticBezierTo(-19.5, -90.0 + b, -17.0, -84.0 + b),
+      Paint()
+        ..color = brick
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 3.4
+        ..strokeCap = StrokeCap.round);
+}
+
+// ---- F. paper cut: a few stacked layers, a soft shadow between each, so the
+// figure has real depth without any shading at all
+void _paper(Canvas c, CharSpec me, double t, bool moving, double phase, double bob) {
+  final b = bob * 0.6;
+  const cream = Color(0xFFF2E6C8);
+  const creamDeep = Color(0xFFDBC9A2);
+  const skin = Color(0xFFD89A64);
+  const skinDeep = Color(0xFFC4864F);
+  const brick = Color(0xFFB4432C);
+  final inkC = const Color(0xFF3A2412);
+
+  void layer(Path p, Color col, {double dx = 0, double dy = 0}) {
+    final pp = p.shift(Offset(dx, dy));
+    c.drawPath(
+        pp.shift(const Offset(2.6, 3.4)),
+        Paint()
+          ..color = const Color(0x4A2A1608)
+          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 2.8));
+    c.drawPath(pp, Paint()..color = col);
+  }
+
+  // legs behind the cloth
+  for (final back in [true, false]) {
+    final sw = moving ? math.sin(phase + (back ? math.pi : 0)) * 4.0 : 0.0;
+    final x = (back ? -8.0 : 7.0) + sw;
+    final leg = Path()
+      ..addRRect(RRect.fromRectAndRadius(
+          Rect.fromLTWH(x - 4.6, -26, 9.2, 23), const Radius.circular(3)));
+    layer(leg, back ? skinDeep : skin);
+    final shoe = Path()
+      ..addRRect(RRect.fromRectAndRadius(
+          Rect.fromLTWH(x - 6.4, -4.4, 14.4, 5.4), const Radius.circular(2.6)));
+    layer(shoe, const Color(0xFF6B4526));
+  }
+
+  // back arm
+  final backArm = Path()
+    ..moveTo(-15, -74 + b)
+    ..lineTo(-9, -73 + b)
+    ..lineTo(-14, -50 + b)
+    ..lineTo(-20, -51 + b)
+    ..close();
+  layer(backArm, creamDeep);
+
+  // the galabeya: one clean cut silhouette
+  final robe = Path()
+    ..moveTo(-17, -78 + b)
+    ..lineTo(17, -78 + b)
+    ..quadraticBezierTo(13, -58, 12, -44 + b)
+    ..quadraticBezierTo(19, -30, 24, -19)
+    ..quadraticBezierTo(0, -13, -24, -19)
+    ..quadraticBezierTo(-19, -30, -12, -44 + b)
+    ..quadraticBezierTo(-13, -58, -17, -78 + b)
+    ..close();
+  layer(robe, cream);
+  // a fold cut out of the same sheet, laid on top
+  final fold = Path()
+    ..moveTo(2, -70 + b)
+    ..quadraticBezierTo(6, -46, 9, -21)
+    ..quadraticBezierTo(13, -22, 13.5, -24)
+    ..quadraticBezierTo(9, -48, 7, -70 + b)
+    ..close();
+  layer(fold, creamDeep, dx: 0.6);
+
+  // sash, its own strip of paper
+  final sash = Path()
+    ..moveTo(-14, -50 + b)
+    ..lineTo(13, -49 + b)
+    ..lineTo(14, -41 + b)
+    ..lineTo(-14, -42 + b)
+    ..close();
+  layer(sash, brick);
+
+  // front arm with the hoe
+  final sh = Offset(13.0, -73 + b);
+  final sw = moving ? math.sin(phase) * 0.5 : 0.0;
+  final hand = Offset(sh.dx + 7 + sw * 6, sh.dy + 22);
+  final sleeve = Path()
+    ..moveTo(sh.dx - 5, sh.dy)
+    ..lineTo(sh.dx + 5, sh.dy)
+    ..lineTo(hand.dx + 4.2, hand.dy - 4)
+    ..lineTo(hand.dx - 4.2, hand.dy - 4)
+    ..close();
+  layer(sleeve, cream);
+  layer(Path()..addOval(Rect.fromCenter(center: hand, width: 9, height: 10)), skin);
+  if (me.carry == 0) {
+    final hoe = Path()
+      ..moveTo(hand.dx - 1.8, hand.dy - 6)
+      ..lineTo(hand.dx + 1.8, hand.dy - 6)
+      ..lineTo(hand.dx + 3.4, hand.dy + 44)
+      ..lineTo(hand.dx - 0.4, hand.dy + 44)
+      ..close();
+    layer(hoe, const Color(0xFF8A5A32));
+    final blade = Path()
+      ..moveTo(hand.dx - 2, hand.dy - 10)
+      ..lineTo(hand.dx + 18, hand.dy - 19)
+      ..lineTo(hand.dx + 21, hand.dy - 12)
+      ..lineTo(hand.dx - 1, hand.dy - 4)
+      ..close();
+    layer(blade, const Color(0xFF9AA0AC));
+  }
+
+  // head, then turban, then the face cut into the top layer
+  layer(
+      Path()
+        ..addRRect(RRect.fromRectAndRadius(
+            Rect.fromLTWH(-4, -84 + b, 9, 12), const Radius.circular(3))),
+      skinDeep);
+  final headP = Path()
+    ..addRRect(RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset(1, -90 + b), width: 22, height: 24),
+        const Radius.circular(9)));
+  layer(headP, skin);
+  final turban1 = Path()
+    ..addOval(Rect.fromCenter(center: Offset(1, -99 + b), width: 42, height: 12));
+  layer(turban1, cream);
+  final turban2 = Path()
+    ..addOval(Rect.fromCenter(center: Offset(1, -104 + b), width: 34, height: 12));
+  layer(turban2, creamDeep);
+  layer(Path()..addOval(Rect.fromCenter(center: Offset(16, -100 + b), width: 9, height: 9)), brick);
+  // face: a hole for the eye, a strip for the brow, the moustache as its own cut
+  for (final ex in [-4.2, 5.6]) {
+    c.drawOval(Rect.fromCenter(center: Offset(ex, -92.4 + b), width: 5.6, height: 6.8),
+        Paint()..color = const Color(0xFFFDF7EA));
+    c.drawCircle(Offset(ex + 0.8, -92.4 + b), 2.0, Paint()..color = inkC);
+    c.drawRRect(
+        RRect.fromRectAndRadius(
+            Rect.fromCenter(center: Offset(ex, -96.6 + b), width: 6.4, height: 1.7),
+            const Radius.circular(1)),
+        Paint()..color = inkC);
+  }
+  c.drawPath(
+      Path()
+        ..moveTo(-1.6, -86.6 + b)
+        ..quadraticBezierTo(5.4, -83.0 + b, 11.6, -87.2 + b)
+        ..quadraticBezierTo(10.0, -85.4 + b, 5.0, -84.2 + b)
+        ..quadraticBezierTo(1.4, -85.2 + b, -1.6, -86.6 + b)
+        ..close(),
+      Paint()..color = const Color(0xFF2A1B12));
+}
+
+// ---- G. watercolour and ink: colour that runs past a wobbling hand-drawn line
+Path _wobble(Path src, double amp, double seed) {
+  final out = Path();
+  for (final m in src.computeMetrics()) {
+    final len = m.length;
+    if (len <= 0) continue;
+    final n = math.max(10, (len / 5.0).round());
+    for (var i = 0; i <= n; i++) {
+      final tan = m.getTangentForOffset(len * i / n);
+      if (tan == null) continue;
+      final off = math.sin(i * 1.05 + seed) * amp + math.sin(i * 0.47 + seed * 2.3) * amp * 0.5;
+      final p = tan.position + Offset(-tan.vector.dy, tan.vector.dx) * off;
+      if (i == 0) {
+        out.moveTo(p.dx, p.dy);
+      } else {
+        out.lineTo(p.dx, p.dy);
+      }
+    }
+  }
+  return out;
+}
+
+final List<Offset> _wgrain = () {
+  final r = math.Random(17);
+  return List.generate(210, (_) => Offset(r.nextDouble() * 56 - 28, -r.nextDouble() * 118));
+}();
+
+void _water(Canvas c, CharSpec me, double t, bool moving, double phase, double bob) {
+  final b = bob;
+  final inkC = const Color(0xFF46301F);
+  final paper = const Color(0xFFF6EEDC);
+  final robe = Color.lerp(me.robe, paper, 0.22)!;
+  final wash = const Color(0x337E93AE);
+  final skin = Color.lerp(me.skin, paper, 0.14)!;
+  final sashC = Color.lerp(me.sash, const Color(0xFF8E3A2A), 0.25)!;
+
+  void ink(Path p, {double w = 2.4, double amp = 0.9, double seed = 1}) {
+    c.drawPath(
+        _wobble(p, amp, seed),
+        Paint()
+          ..color = inkC.withValues(alpha: 0.78)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = w
+          ..strokeJoin = StrokeJoin.round
+          ..strokeCap = StrokeCap.round);
+  }
+
+  // legs, painted first, the cloth runs over them
+  for (final back in [true, false]) {
+    final sw = moving ? math.sin(phase + (back ? math.pi : 0)) * 0.7 : 0.0;
+    final hip = Offset(back ? -7.5 : 7.5, -42 + b);
+    final knee = Offset(hip.dx + math.sin(sw) * 12, hip.dy + math.cos(sw) * 16);
+    final ankle = Offset(knee.dx + math.sin(sw * 0.3) * 3, knee.dy + 17);
+    final legP = Path()
+      ..moveTo(hip.dx - 5, hip.dy)
+      ..lineTo(hip.dx + 5, hip.dy)
+      ..quadraticBezierTo(knee.dx + 4, knee.dy, ankle.dx + 3, ankle.dy)
+      ..lineTo(ankle.dx - 3, ankle.dy)
+      ..quadraticBezierTo(knee.dx - 4, knee.dy, hip.dx - 5, hip.dy)
+      ..close();
+    c.drawPath(legP.shift(const Offset(-0.8, -0.6)), Paint()..color = back ? _shade(skin, 0.2) : skin);
+    ink(legP, w: 2.0, seed: back ? 2 : 3);
+    final foot = Path()
+      ..addRRect(RRect.fromRectAndRadius(
+          Rect.fromLTWH(ankle.dx - 6, ankle.dy - 2, 18, 7), const Radius.circular(3)));
+    c.drawPath(foot.shift(const Offset(0.6, 0.8)), Paint()..color = const Color(0xFF7A4A28));
+    ink(foot, w: 2.0, seed: 4);
+  }
+
+  // the galabeya: a wet wash, then the line laid over it
+  final hemY = (me.longDress ? -16.0 : -30.0) - (moving ? 0 : 0);
+  final swayX = moving ? -4.0 : math.sin(t * 1.6) * 1.2;
+  final body = Path()
+    ..moveTo(-15, -74 + b)
+    ..lineTo(15, -74 + b)
+    ..quadraticBezierTo(11, -62 + b, 10, -50 + b)
+    ..quadraticBezierTo(16, -34, 21 + swayX, hemY)
+    ..quadraticBezierTo(0, hemY + 4, -21 + swayX, hemY)
+    ..quadraticBezierTo(-16, -34, -10, -50 + b)
+    ..quadraticBezierTo(-11, -62 + b, -15, -74 + b)
+    ..close();
+  // colour running a little past the line
+  c.drawPath(body.shift(const Offset(-1.2, -1.0)), Paint()..color = robe);
+  c.save();
+  c.clipPath(body);
+  c.drawRect(Rect.fromLTWH(2, -90, 40, 90), Paint()..color = wash);
+  c.drawRect(Rect.fromLTWH(-30, -90, 34, 40), Paint()..color = const Color(0x1AFFF6E0));
+  for (final g in _wgrain) {
+    c.drawCircle(g + Offset(0, b), 0.75, Paint()..color = const Color(0x0C231A12));
+  }
+  c.restore();
+  ink(body, w: 2.6, seed: 5);
+  // one loose wash mark on the cloth
+  c.drawPath(
+      Path()
+        ..moveTo(-6, -52 + b)
+        ..quadraticBezierTo(-11, -36, -12 + swayX, hemY + 2),
+      Paint()
+        ..color = const Color(0x2A6B5A44)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 5.0
+        ..strokeCap = StrokeCap.round);
+
+  // sash, wet red
+  final sash = Path()
+    ..moveTo(-11, -49 + b)
+    ..lineTo(11, -49 + b)
+    ..lineTo(12, -42 + b)
+    ..lineTo(-12, -42 + b)
+    ..close();
+  c.drawPath(sash.shift(const Offset(0.8, -0.8)), Paint()..color = sashC);
+  ink(sash, w: 2.0, seed: 6);
+
+  // arms
+  for (final back in [true, false]) {
+    final sw = moving ? math.sin(phase + (back ? 0 : math.pi)) * 0.55 : 0.0;
+    final sh = Offset(back ? -13.0 : 13.0, -71 + b);
+    final el = Offset(sh.dx + math.sin(sw) * 12, sh.dy + math.cos(sw) * 15);
+    final hand = Offset(el.dx + math.sin(sw * 0.6) * 8, el.dy + math.cos(sw * 0.6) * 13);
+    c.drawPath(
+        Path()
+          ..moveTo(sh.dx, sh.dy)
+          ..lineTo(el.dx, el.dy),
+        Paint()
+          ..color = back ? _shade(robe, 0.2) : robe
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 8.6
+          ..strokeCap = StrokeCap.round);
+    ink(Path()
+      ..moveTo(sh.dx - 4.4, sh.dy - 1)
+      ..lineTo(el.dx - 3.6, el.dy)
+      ..moveTo(sh.dx + 4.4, sh.dy - 1)
+      ..lineTo(el.dx + 3.6, el.dy), w: 1.9, seed: back ? 7 : 8);
+    c.drawPath(
+        Path()
+          ..moveTo(el.dx, el.dy)
+          ..lineTo(hand.dx, hand.dy),
+        Paint()
+          ..color = back ? _shade(skin, 0.18) : skin
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 5.0
+          ..strokeCap = StrokeCap.round);
+    c.drawOval(Rect.fromCenter(center: hand, width: 7.6, height: 8.6),
+        Paint()..color = back ? _shade(skin, 0.18) : skin);
+    ink(Path()..addOval(Rect.fromCenter(center: hand, width: 7.6, height: 8.6)),
+        w: 1.8, seed: 9);
+    if (!back && me.carry == 0) {
+      c.save();
+      c.translate(hand.dx, hand.dy);
+      c.rotate(-0.32);
+      c.drawPath(
+          Path()
+            ..moveTo(-2.2, 0)
+            ..lineTo(2.2, 0)
+            ..lineTo(2.4, 62)
+            ..lineTo(-1.8, 62)
+            ..close(),
+          Paint()..color = const Color(0xFF8A5A32));
+      ink(Path()
+        ..moveTo(-2.2, 0)
+        ..lineTo(2.2, 0)
+        ..lineTo(2.4, 62)
+        ..lineTo(-1.8, 62)
+        ..close(), w: 1.8, seed: 10);
+      c.save();
+      c.translate(0, -10);
+      c.rotate(-0.72);
+      c.drawPath(
+          Path()
+            ..moveTo(-2, -2)
+            ..lineTo(22, -5)
+            ..lineTo(23, 2)
+            ..lineTo(-1, 3)
+            ..close(),
+          Paint()..color = const Color(0xFFA0A6B2));
+      ink(Path()
+        ..moveTo(-2, -2)
+        ..lineTo(22, -5)
+        ..lineTo(23, 2)
+        ..lineTo(-1, 3)
+        ..close(), w: 1.8, seed: 11);
+      c.restore();
+      c.restore();
+    }
+  }
+
+  // neck and head
+  c.drawRect(Rect.fromLTWH(-4.5, -82 + b, 9, 9), Paint()..color = _shade(skin, 0.12));
+  final headC = Offset(0, -92 + b);
+  final headP = Path()..addOval(Rect.fromCenter(center: headC, width: 24, height: 26));
+  c.drawPath(headP.shift(const Offset(-0.9, -0.7)), Paint()..color = skin);
+  c.save();
+  c.clipPath(Path()..addOval(Rect.fromCenter(center: headC, width: 24, height: 26)));
+  c.drawRect(Rect.fromLTWH(0, -110, 20, 40), Paint()..color = const Color(0x227E93AE));
+  for (final g in _wgrain) {
+    c.drawCircle(g + Offset(0, b), 0.8, Paint()..color = const Color(0x14231A12));
+  }
+  c.restore();
+  ink(Path()..addOval(Rect.fromCenter(center: headC, width: 24, height: 26)), w: 2.4, seed: 12);
+  for (final ex in [-4.6, 4.6]) {
+    c.drawOval(Rect.fromCenter(center: Offset(ex, -92.6 + b), width: 6.2, height: 7.2),
+        Paint()..color = const Color(0xFFFDF7EA));
+    c.drawCircle(Offset(ex + 0.9, -92.6 + b), 2.2, Paint()..color = inkC);
+  }
+  ink(Path()
+    ..moveTo(-7.2, -98.4 + b)
+    ..lineTo(-1.8, -98.0 + b)
+    ..moveTo(1.8, -98.0 + b)
+    ..lineTo(7.2, -98.4 + b), w: 1.6, seed: 13);
+  c.drawPath(
+      Path()
+        ..moveTo(2.2, -92 + b)
+        ..lineTo(4.6, -87.6 + b)
+        ..lineTo(1.4, -87.4 + b)
+        ..close(),
+      Paint()..color = _shade(skin, 0.22));
+  c.drawPath(
+      Path()
+        ..moveTo(-7.0, -85.4 + b)
+        ..quadraticBezierTo(0, -82.2 + b, 7.0, -85.4 + b)
+        ..quadraticBezierTo(0, -88.2 + b, -7.0, -85.4 + b)
+        ..close(),
+      Paint()..color = const Color(0xFF2A1B12));
+  ink(Path()
+    ..moveTo(-2.6, -81.8 + b)
+    ..quadraticBezierTo(0, -80.2 + b, 2.6, -81.8 + b), w: 1.4, seed: 14);
+
+  // turban
+  for (var i = 0; i < 3; i++) {
+    final dy = -101.0 - i * 4.0 + b;
+    final wdt = 39.0 - i * 4.0;
+    final band = Path()..addOval(Rect.fromCenter(center: Offset(0, dy), width: wdt, height: 11.5));
+    c.drawPath(band.shift(const Offset(-0.8, -0.6)),
+        Paint()..color = i.isEven ? robe : _shade(robe, 0.14));
+    ink(band, w: 2.0, seed: 15.0 + i);
+  }
+  c.drawCircle(Offset(15, -104 + b), 4.4, Paint()..color = sashC);
+  ink(Path()..addOval(Rect.fromCenter(center: Offset(15, -104 + b), width: 8.8, height: 8.8)),
+      w: 1.8, seed: 19);
 }
