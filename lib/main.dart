@@ -58,16 +58,160 @@ class _GamePageState extends State<GamePage> {
     game.onPointer(_pointers.values.toList(), false);
   }
 
+  bool _selectOpen = false;
+
   @override
   Widget build(BuildContext context) => Scaffold(
         backgroundColor: const Color(0xFF0B0F14),
-        body: Listener(
-          onPointerDown: _down,
-          onPointerMove: _move,
-          onPointerUp: _up,
-          onPointerCancel: _up,
-          child: GameWidget(game: game),
+        body: Stack(
+          children: [
+            Positioned.fill(
+              child: Listener(
+                onPointerDown: _down,
+                onPointerMove: _move,
+                onPointerUp: _up,
+                onPointerCancel: _up,
+                child: GameWidget(game: game),
+              ),
+            ),
+            if (!_selectOpen)
+              Positioned(
+                top: 96,
+                left: 14,
+                child: _roundButton('المراحل', () => setState(() => _selectOpen = true)),
+              ),
+            if (_selectOpen) _levelSelect(),
+          ],
         ),
+      );
+
+  Widget _roundButton(String label, VoidCallback onTap) => Material(
+        color: const Color(0xCC1E1B16),
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: Text(label,
+                style: const TextStyle(
+                    fontFamily: 'Cairo',
+                    fontSize: 18,
+                    color: Color(0xFFFFF3D2),
+                    fontWeight: FontWeight.w700)),
+          ),
+        ),
+      );
+
+  Widget _levelSelect() {
+    const land = 'الحقل';
+    return Positioned.fill(
+      child: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Container(
+          color: const Color(0xF20B0F14),
+          padding: const EdgeInsets.fromLTRB(18, 28, 18, 18),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  const Expanded(
+                    child: Text('اختار المرحلة',
+                        style: TextStyle(
+                            fontFamily: 'Cairo',
+                            fontSize: 26,
+                            color: Colors.white,
+                            fontWeight: FontWeight.w700)),
+                  ),
+                  _roundButton('رجوع', () => setState(() => _selectOpen = false)),
+                ],
+              ),
+              const SizedBox(height: 18),
+              Text(land,
+                  style: const TextStyle(
+                      fontFamily: 'Cairo', fontSize: 20, color: Color(0xFFFFE7A8))),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  for (var i = 0; i < 3; i++)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 10),
+                      child: _levelCard('${i + 1}', true, () {
+                        game.startLevel(i);
+                        setState(() => _selectOpen = false);
+                      }),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 26),
+              const Text('الأراضي التانية',
+                  style: TextStyle(
+                      fontFamily: 'Cairo', fontSize: 20, color: Color(0xFFFFE7A8))),
+              const SizedBox(height: 10),
+              Expanded(
+                child: SingleChildScrollView(
+                  child: Wrap(
+                    spacing: 12,
+                    runSpacing: 12,
+                    children: [
+                      for (final n in const ['الترعة', 'الجرن', 'النخل', 'الصحراوي'])
+                        _landCard(n),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _levelCard(String label, bool open, VoidCallback onTap) => SizedBox(
+        width: 86,
+        height: 86,
+        child: Material(
+          color: open ? const Color(0xFF2F6B34) : const Color(0xFF2A251C),
+          borderRadius: BorderRadius.circular(18),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(18),
+            onTap: open ? onTap : null,
+            child: Center(
+              child: Text(label,
+                  style: const TextStyle(
+                      fontFamily: 'Cairo',
+                      fontSize: 30,
+                      color: Colors.white,
+                      fontWeight: FontWeight.w700)),
+            ),
+          ),
+        ),
+      );
+
+  Widget _landCard(String name) => SizedBox(
+        width: 230,
+        height: 66,
+        child: Container(
+        decoration: BoxDecoration(
+          color: const Color(0xFF1A1712),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(color: const Color(0xFF332C22)),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(name,
+                  style: const TextStyle(
+                      fontFamily: 'Cairo', fontSize: 19, color: Color(0xFFB9AE99))),
+            ),
+            const Text('قريبًا',
+                style: TextStyle(
+                    fontFamily: 'Cairo', fontSize: 14, color: Color(0xFF8A7F6B))),
+          ],
+        ),
+      ),
       );
 }
 
@@ -455,6 +599,25 @@ class GeidiGame extends FlameGame {
     }
   }
 
+  void startLevel(int index) {
+    levelIndex = index % 3;
+    level = buildLevel(levelIndex);
+    hx = 120;
+    hy = groundY;
+    vx = 0;
+    vy = 0;
+    hearts = 3;
+    straw = 0;
+    eaten.clear();
+    killed.clear();
+    camX = 0;
+    finished = false;
+    banner = '';
+    bannerT = 0;
+    t = 0;
+    invuln = 0;
+  }
+
   void nextLevel() {
     levelIndex = (levelIndex + 1) % 3;
     camX = 0;
@@ -787,53 +950,75 @@ class GeidiGame extends FlameGame {
     c.save();
     c.translate(hx, hy);
     if (!facingRight) c.scale(-1, 1);
-    if (blink) c.translate(0, 0);
-    final skin = Paint()..color = const Color(0xFFB98052);
-    final robe = Paint()..color = const Color(0xFFF7F7F2);
-    final sash = Paint()..color = const Color(0xFFD23B2E);
+    final skin = Paint()..color = const Color(0xFFD99E6B);
+    final robe = Paint()..color = const Color(0xFFFDF7EB);
+    final sash = Paint()..color = const Color(0xFFE63D33);
     final ink = Paint()..color = const Color(0xFF241A12);
+    final edge = Paint()..color = const Color(0xFF2A2018);
 
-    // legs
-    c.drawRect(const Rect.fromLTWH(-14, -26, 10, 26), ink);
-    c.drawRect(const Rect.fromLTWH(4, -26, 10, 26), ink);
-    // galabeya
+    // legs, with a small walking bob
+    final step = vx != 0 ? math.sin(t * 14) * 2.5 : 0.0;
+    var i = 0;
+    for (final dx in const [-8.0, 8.0]) {
+      final dy = -8 + (i == 0 ? step : -step);
+      c.drawRect(Rect.fromCenter(center: Offset(dx, dy), width: 11, height: 18), edge);
+      c.drawRect(Rect.fromCenter(center: Offset(dx, dy), width: 9, height: 16),
+          Paint()..color = const Color(0xFF59422E));
+      i++;
+    }
+
+    // galabeya, flared, drawn over a dark edge so he reads at small size
+    Path robePath(double g) => Path()
+      ..moveTo(-13 - g, -56 + g)
+      ..lineTo(13 + g, -56 + g)
+      ..lineTo(23 + g, -5 + g)
+      ..lineTo(-23 - g, -5 + g)
+      ..close();
+    c.drawPath(robePath(2.2), edge);
+    c.drawPath(robePath(0), robe);
+
+    // red sash
     c.drawPath(
-      Path()
-        ..moveTo(-17, -22)
-        ..lineTo(17, -22)
-        ..lineTo(21, -78)
-        ..lineTo(-21, -78)
-        ..close(),
-      robe,
-    );
-    // sash
-    c.drawRect(const Rect.fromLTWH(-18, -52, 36, 9), sash);
+        Path()
+          ..moveTo(-11, -32)
+          ..lineTo(11, -32)
+          ..lineTo(12, -22)
+          ..lineTo(-12, -22)
+          ..close(),
+        sash);
+
     // arms
-    c.drawRect(const Rect.fromLTWH(-25, -76, 9, 26), robe);
+    for (final dx in const [-16.0, 16.0]) {
+      c.drawRect(Rect.fromCenter(center: Offset(dx, -40), width: 9, height: 24), edge);
+      c.drawRect(Rect.fromCenter(center: Offset(dx, -40), width: 7, height: 22), skin);
+    }
+
     // head
-    c.drawCircle(const Offset(0, -92), 15, skin);
-    // taqibi (white cap) and turban band
-    c.drawPath(
-      Path()
-        ..moveTo(-16, -96)
-        ..lineTo(16, -96)
-        ..lineTo(13, -110)
-        ..lineTo(-13, -110)
-        ..close(),
-      robe,
-    );
-    // moustache
-    c.drawRect(const Rect.fromLTWH(-8, -86, 16, 4), ink);
-    // eye
-    c.drawCircle(const Offset(5, -94), 2.2, ink);
+    c.drawCircle(const Offset(0, -68), 14.6, edge);
+    c.drawCircle(const Offset(0, -68), 13, skin);
+    if (!blink) {
+      c.drawCircle(const Offset(-4.5, -70), 2.4, ink);
+      c.drawCircle(const Offset(4.5, -70), 2.4, ink);
+    }
+    c.drawRect(Rect.fromCenter(center: const Offset(0, -62), width: 15, height: 3.2), ink);
+
+    // taqibi cap and its band
+    c.drawCircle(const Offset(0, -81), 14, edge);
+    c.drawCircle(const Offset(0, -81), 12.5, robe);
+    c.drawRect(Rect.fromCenter(center: const Offset(0, -88), width: 15, height: 6), robe);
 
     // hoe
     c.save();
-    c.translate(18, -70);
+    c.translate(13, -46);
     c.rotate(swing > 0 ? (-0.9 + (0.34 - swing) * 4.2) : -0.35);
-    c.drawRect(const Rect.fromLTWH(-3, 0, 6, 74), const Color(0xFF8A5A32).toPaint());
-    c.drawRect(const Rect.fromLTWH(-14, 66, 26, 12), const Color(0xFFB9BCC2).toPaint());
+    c.drawRect(Rect.fromCenter(center: const Offset(0, 17), width: 7, height: 60), edge);
+    c.drawRect(Rect.fromCenter(center: const Offset(0, 17), width: 5, height: 58),
+        Paint()..color = const Color(0xFF9E6B38));
+    c.drawRect(Rect.fromCenter(center: const Offset(6, -11), width: 21, height: 10), edge);
+    c.drawRect(Rect.fromCenter(center: const Offset(6, -11), width: 19, height: 8),
+        Paint()..color = const Color(0xFFB8BCC7));
     c.restore();
+
     c.restore();
   }
 
