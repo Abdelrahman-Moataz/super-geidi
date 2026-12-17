@@ -65,7 +65,9 @@ class _GamePageState extends State<GamePage> {
   bool _shopOpen = false;
 
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) {
+    game.paused = _selectOpen || _shopOpen;
+    return Scaffold(
         backgroundColor: const Color(0xFF0B0F14),
         body: Stack(
           children: [
@@ -95,6 +97,7 @@ class _GamePageState extends State<GamePage> {
           ],
         ),
       );
+  }
 
   Widget _roundButton(String label, VoidCallback onTap) => Material(
         color: const Color(0xCC1E1B16),
@@ -572,6 +575,7 @@ class GeidiGame extends FlameGame {
   double bannerT = 0;
 
   bool _autoWalk = false;
+  bool paused = false;
   final Map<String, AudioPlayer> _sfx = {};
   bool _audioReady = false;
   static bool audioEnabled = true;
@@ -686,6 +690,7 @@ class GeidiGame extends FlameGame {
   @override
   void update(double dt) {
     super.update(dt);
+    if (paused) return;
     if (finished) {
       bannerT += dt;
       if (bannerT > 1.6) nextLevel();
@@ -1590,17 +1595,17 @@ class GeidiGame extends FlameGame {
 
   void _drawPowerHud(Canvas c, Size sz) {
     if (powerT <= 0) return;
-    final w = 150.0;
+    final w = 172.0;
     final r = RRect.fromRectAndRadius(
         Rect.fromLTWH(sz.width - w - 16, 82, w, 40), const Radius.circular(14));
     c.drawRRect(r, Paint()..color = const Color(0xCC1E1B16));
     c.drawCircle(Offset(sz.width - 38, 102), 13, Paint()..color = _pwColor(powerKind));
     _pwIcon(c, powerKind, Offset(sz.width - 38, 102));
-    _text(c, '${_pwName(powerKind)} ${powerT.ceil()}', Offset(sz.width - 102, 90), 18,
+    _text(c, '${_pwName(powerKind)} ${powerT.ceil()}', Offset(sz.width - 112, 91), 17,
         Colors.white,
         align: TextAlign.center,
         weight: FontWeight.w700,
-        maxWidth: 104);
+        maxWidth: 128);
   }
 
   void _text(Canvas c, String s, Offset at, double size, Color color,
