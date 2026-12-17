@@ -168,13 +168,10 @@ class _GamePageState extends State<GamePage> {
                   child: SingleChildScrollView(
                     child: Column(
                       children: [
-                        _shopCard('جعيدي', 'اللي معاك من الأول', 'معاك', true),
-                        const SizedBox(height: 10),
-                        _shopCard('حمدي الشاطر', 'بيجري أسرع من جعيدي', '15 قش', false),
-                        const SizedBox(height: 10),
-                        _shopCard('عم صابر', 'قلبه زيادة، بس أبطأ شوية', '40 قش', false),
-                        const SizedBox(height: 10),
-                        _shopCard('ست أمينة', 'شوطتها أطول، بتوصل أبعد', '80 قش', false),
+                        for (var i = 0; i < cast.length; i++) ...[
+                          if (i > 0) const SizedBox(height: 10),
+                          _shopCard(i),
+                        ],
                       ],
                     ),
                   ),
@@ -185,51 +182,100 @@ class _GamePageState extends State<GamePage> {
         ),
       );
 
-  Widget _shopCard(String name, String trait, String badge, bool owned) => Container(
-        width: double.infinity,
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-        decoration: BoxDecoration(
-          color: owned ? const Color(0xFF1C2A1A) : const Color(0xFF1A1712),
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(
-              color: owned ? const Color(0xFF3E6B3A) : const Color(0xFF332C22)),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(name,
-                      style: TextStyle(
-                          fontFamily: 'Cairo',
-                          fontSize: 19,
-                          color: owned ? const Color(0xFFFFF3D2) : const Color(0xFFE8DFC9),
-                          fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 2),
-                  Text(trait,
-                      style: const TextStyle(
-                          fontFamily: 'Cairo', fontSize: 14, color: Color(0xFF8A7F6B))),
-                ],
-              ),
+  Widget _shopCard(int i) {
+    final spec = cast[i];
+    final selected = game.charIndex == i;
+    final owned = game.owns(i);
+    final afford = game.straw >= spec.price;
+    final buyable = !owned && afford;
+    final badge = selected
+        ? 'مختار'
+        : owned
+            ? 'معاك'
+            : '${spec.price} قش';
+    final badgeColor = selected
+        ? const Color(0xFF2F6B34)
+        : owned
+            ? const Color(0xFF243021)
+            : afford
+                ? const Color(0xFF4A3A1C)
+                : const Color(0xFF26221B);
+    final badgeInk = selected
+        ? Colors.white
+        : owned
+            ? const Color(0xFF9FC49A)
+            : afford
+                ? const Color(0xFFFFE7A8)
+                : const Color(0xFF6E6553);
+    final body = Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: selected ? const Color(0xFF1C2A1A) : const Color(0xFF1A1712),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+            color: selected
+                ? const Color(0xFF3E6B3A)
+                : buyable
+                    ? const Color(0xFF6A5326)
+                    : const Color(0xFF332C22)),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 34,
+            height: 34,
+            decoration: BoxDecoration(
+              color: spec.robe,
+              shape: BoxShape.circle,
+              border: Border.all(color: spec.sash, width: 4),
             ),
-            const SizedBox(width: 10),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-              decoration: BoxDecoration(
-                color: owned ? const Color(0xFF2F6B34) : const Color(0xFF2A251C),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(badge,
-                  style: TextStyle(
-                      fontFamily: 'Cairo',
-                      fontSize: 16,
-                      color: owned ? Colors.white : const Color(0xFFFFE7A8),
-                      fontWeight: FontWeight.w700)),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(spec.name,
+                    style: TextStyle(
+                        fontFamily: 'Cairo',
+                        fontSize: 19,
+                        color: owned ? const Color(0xFFFFF3D2) : const Color(0xFFE8DFC9),
+                        fontWeight: FontWeight.w700)),
+                const SizedBox(height: 2),
+                Text(spec.trait,
+                    style: const TextStyle(
+                        fontFamily: 'Cairo', fontSize: 14, color: Color(0xFF8A7F6B))),
+              ],
             ),
-          ],
-        ),
-      );
+          ),
+          const SizedBox(width: 10),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            decoration: BoxDecoration(
+                color: badgeColor, borderRadius: BorderRadius.circular(12)),
+            child: Text(badge,
+                style: TextStyle(
+                    fontFamily: 'Cairo',
+                    fontSize: 16,
+                    color: badgeInk,
+                    fontWeight: FontWeight.w700)),
+          ),
+        ],
+      ),
+    );
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: () {
+          game.buy(i);
+          setState(() {});
+        },
+        child: body,
+      ),
+    );
+  }
 
   Widget _levelSelect() {
     const land = 'الحقل';
@@ -449,6 +495,27 @@ Level buildLevel(int index) {
   return lv;
 }
 
+class CharSpec {
+  final String name, trait;
+  final int price;
+  final Color robe, sash, skin;
+  final double speedMul, reachMul;
+  final int hearts;
+  const CharSpec(this.name, this.trait, this.price, this.robe, this.sash,
+      this.skin, this.speedMul, this.reachMul, this.hearts);
+}
+
+const List<CharSpec> cast = [
+  CharSpec('جعيدي', 'اللي معاك من الأول', 0, Color(0xFFFDF7EB), Color(0xFFE63D33),
+      Color(0xFFD99E6B), 1.0, 1.0, 3),
+  CharSpec('حمدي الشاطر', 'بيجري أسرع من جعيدي', 15, Color(0xFFDCE9F7),
+      Color(0xFF2C6FD1), Color(0xFFD99E6B), 1.18, 1.0, 3),
+  CharSpec('عم صابر', 'قلبه زيادة، بس أبطأ شوية', 40, Color(0xFFEFE6CF),
+      Color(0xFF3C7A46), Color(0xFFC98B57), 0.9, 1.0, 4),
+  CharSpec('ست أمينة', 'شوطتها أطول، بتوصل أبعد', 80, Color(0xFFF6E7D8),
+      Color(0xFFB3508C), Color(0xFFD99E6B), 1.0, 1.4, 3),
+];
+
 class _Pickup {
   double x, y, vy;
   final int kind;
@@ -467,6 +534,26 @@ class GeidiGame extends FlameGame {
   bool onGround = false, facingRight = true, frozen = false;
   double swing = 0, swingCd = 0, coyote = 0, jumpBuf = 0, invuln = 0;
   int hearts = 3, straw = 0;
+  int ownedMask = 1, charIndex = 0;
+
+  CharSpec get me => cast[charIndex];
+  bool owns(int i) => (ownedMask & (1 << i)) != 0;
+
+  // returns true when the tap did something (bought or switched)
+  bool buy(int i) {
+    if (i < 0 || i >= cast.length) return false;
+    if (owns(i)) {
+      charIndex = i;
+      hearts = me.hearts;
+      return true;
+    }
+    if (straw < cast[i].price) return false;
+    straw -= cast[i].price;
+    ownedMask |= 1 << i;
+    charIndex = i;
+    hearts = me.hearts;
+    return true;
+  }
 
   bool left = false, right = false, jumpHeld = false, attackHeld = false;
   bool prevJump = false, prevAttack = false;
@@ -614,7 +701,7 @@ class GeidiGame extends FlameGame {
     final bool cane = powerKind == 2 && powerT > 0;
     final bool beans = powerKind == 1 && powerT > 0;
     final bool magnet = powerKind == 3 && powerT > 0;
-    final speed = honey ? 480.0 : 320.0;
+    final speed = (honey ? 480.0 : 320.0) * me.speedMul;
     if (_autoWalk) {
       right = true;
       // hop continuously so the capture clears the canals instead of falling in
@@ -698,7 +785,7 @@ class GeidiGame extends FlameGame {
       final headY = hy - 78;
       final headHit = vy < 0 && dx < 42 && headY < cr.dy + 28 && headY > cr.dy - 14;
       final hoeHit = swing > 0.16 &&
-          dx < (beans ? 118 : 82) &&
+          dx < (beans ? 118 : 82) * me.reachMul &&
           (hy - 34 - cr.dy).abs() < (beans ? 150 : 132);
       if (headHit || hoeHit) {
         opened.add(i);
@@ -816,7 +903,7 @@ class GeidiGame extends FlameGame {
     invuln = 1.2;
     _play('hurt');
     if (hearts <= 0) {
-      hearts = 3;
+      hearts = me.hearts;
       eaten.clear();
       killed.clear();
       hx = 120;
@@ -840,7 +927,7 @@ class GeidiGame extends FlameGame {
     hy = groundY;
     vx = 0;
     vy = 0;
-    hearts = 3;
+    hearts = me.hearts;
     eaten.clear();
     killed.clear();
     opened.clear();
@@ -1281,9 +1368,9 @@ class GeidiGame extends FlameGame {
     c.save();
     c.translate(hx, hy);
     if (!facingRight) c.scale(-1, 1);
-    final skin = Paint()..color = const Color(0xFFD99E6B);
-    final robe = Paint()..color = const Color(0xFFFDF7EB);
-    final sash = Paint()..color = const Color(0xFFE63D33);
+    final skin = Paint()..color = me.skin;
+    final robe = Paint()..color = me.robe;
+    final sash = Paint()..color = me.sash;
     final ink = Paint()..color = const Color(0xFF241A12);
     final edge = Paint()..color = const Color(0xFF2A2018);
 
@@ -1377,7 +1464,7 @@ class GeidiGame extends FlameGame {
     }
 
     // hearts, top-left of the game view
-    for (var i = 0; i < 3; i++) {
+    for (var i = 0; i < me.hearts; i++) {
       final filled = i < hearts;
       final r = Rect.fromLTWH(18 + i * 40, 14, 30, 26);
       c.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(7)),
