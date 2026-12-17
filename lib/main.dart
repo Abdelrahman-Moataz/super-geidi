@@ -219,27 +219,61 @@ class GeidiGame extends FlameGame {
   }
 
   // ------------------------------------------------------------ input
+  // Controls live in a reserved tray under the game view, so they never sit on
+  // the art and are always reachable by a thumb. Hit-tested as circles.
+  Rect _gameRect(Size sz) => Rect.fromLTWH(0, 0, sz.width, sz.height - _bandHeight(sz));
+
+  double _bandHeight(Size sz) {
+    final portrait = sz.height > sz.width;
+    return portrait
+        ? (sz.height * 0.26).clamp(150.0, 260.0)
+        : (sz.height * 0.24).clamp(96.0, 170.0);
+  }
+
+  double _viewWidth(Size sz) => sz.height > sz.width ? 640.0 : 1180.0;
+
+  double _scaleFor(Size sz) => _gameRect(sz).width / _viewWidth(sz);
+
+  double _camYFor(Size sz) {
+    final gr = _gameRect(sz);
+    final viewH = gr.height / _scaleFor(sz);
+    final groundFrac = sz.height > sz.width ? 0.76 : 0.84;
+    return groundY - viewH * groundFrac;
+  }
+
+  List<_Btn> _buttons(Size sz) {
+    final band = _bandHeight(sz);
+    final cy = sz.height - band / 2;
+    final r = (band * 0.34).clamp(30.0, 62.0);
+    final pad = r * 0.55;
+    return [
+      _Btn(Offset(pad + r, cy), r, _IconKind.left),
+      _Btn(Offset(pad + r * 3 + pad, cy), r, _IconKind.right),
+      _Btn(Offset(sz.width - pad - r * 3 - pad, cy), r, _IconKind.hoe),
+      _Btn(Offset(sz.width - pad - r, cy), r, _IconKind.jump),
+    ];
+  }
+
   void onPointer(List<Offset> points, bool isDown) {
-    final size = this.size;
-    final s = math.min(size.x / designW, size.y / designH);
-    final ox = (size.x - designW * s) / 2;
-    final oy = (size.y - designH * s) / 2;
     left = right = jumpHeld = attackHeld = false;
+    final sz = size.toSize();
     for (final p in points) {
-      final x = (p.dx - ox) / s;
-      final y = (p.dy - oy) / s;
-      if (y < designH - 190) continue;
-      if (x < 200 && y > designH - 190) {
-        if (x < 105) {
-          left = true;
-        } else {
-          right = true;
-        }
-      } else if (x > designW - 340) {
-        if (x > designW - 175) {
-          jumpHeld = true;
-        } else {
-          attackHeld = true;
+      for (final b in _buttons(sz)) {
+        if ((p - b.c).distance <= b.r * 1.18) {
+          switch (b.kind) {
+            case _IconKind.left:
+              left = true;
+              break;
+            case _IconKind.right:
+              right = true;
+              break;
+            case _IconKind.hoe:
+              attackHeld = true;
+              break;
+            case _IconKind.jump:
+              jumpHeld = true;
+              break;
+          }
         }
       }
     }
@@ -360,7 +394,8 @@ class GeidiGame extends FlameGame {
       _play('win');
       _say('voice_win');
     }
-    camX = (hx - designW / 2).clamp(-260.0, math.max(-260.0, level.endX - designW + 200));
+    final vw = _viewWidth(size.toSize());
+    camX = (hx - vw / 2).clamp(-260.0, math.max(-260.0, level.endX - vw + 80));
   }
 
   void _hurt() {
@@ -396,33 +431,33 @@ class GeidiGame extends FlameGame {
   @override
   void render(Canvas canvas) {
     super.render(canvas);
-    final size = this.size;
-    final s = math.min(size.x / designW, size.y / designH);
-    final ox = (size.x - designW * s) / 2;
-    final oy = (size.y - designH * s) / 2;
-    canvas.drawRect(Offset.zero & size.toSize(), Paint()..color = const Color(0xFF0B0F14));
+    final sz = size.toSize();
+    final gr = _gameRect(sz);
+    final s = _scaleFor(sz);
+    final camY = _camYFor(sz);
+
+    canvas.drawRect(Offset.zero & sz, Paint()..color = const Color(0xFF0B0F14));
     canvas.save();
-    canvas.translate(ox, oy);
+    canvas.clipRect(gr);
+    final sky = Paint()
+      ..shader = ui.Gradient.linear(
+          Offset(0, gr.top), Offset(0, gr.bottom), [fieldPal.skyTop, fieldPal.skyBottom]);
+    canvas.drawRect(gr, sky);
     canvas.scale(s);
-    canvas.clipRect(const Rect.fromLTWH(0, 0, designW, designH));
-    _drawScene(canvas);
-    _drawHud(canvas);
+    canvas.translate(-camX, -camY);
+    _drawScene(canvas, camY);
     canvas.restore();
+
+    _drawHud(canvas, sz, gr);
   }
 
-  void _drawScene(Canvas c) {
+  void _drawScene(Canvas c, double camY) {
     final p = fieldPal;
-    // sky
-    final sky = Paint()
-      ..shader = ui.Gradient.linear(Offset.zero, const Offset(0, groundY), [p.skyTop, p.skyBottom]);
-    c.drawRect(const Rect.fromLTWH(0, 0, designW, groundY), sky);
-    // sun
-    c.drawCircle(const Offset(1010, 96), 58, Paint()..color = const Color(0xFFFFF6D0));
-    c.drawCircle(const Offset(1010, 96), 72, Paint()..color = const Color(0x33FFFFFF));
+    c.drawCircle(Offset(camX + 1010, camY + 130), 58, Paint()..color = const Color(0xFFFFF6D0));
+    c.drawCircle(Offset(camX + 1010, camY + 130), 72, Paint()..color = const Color(0x33FFFFFF));
 
-    // hills behind, parallaxed a little
     final par = camX * 0.35;
-    for (var i = -1; i < 9; i++) {
+    for (var i = -1; i < 12; i++) {
       final x = i * 420.0 - par % 420;
       c.drawOval(Rect.fromCenter(center: Offset(x + 210, groundY + 8), width: 420, height: 190),
           Paint()..color = p.hillA);
@@ -585,52 +620,99 @@ class GeidiGame extends FlameGame {
     c.restore();
   }
 
-  void _drawHud(Canvas c) {
-    // hearts
+  void _drawHud(Canvas c, Size sz, Rect gr) {
+    final band = _bandHeight(sz);
+    final trayTop = sz.height - band;
+
+    // control tray: a solid panel so the buttons never sit on the art
+    final tray = Rect.fromLTWH(0, trayTop, sz.width, band);
+    c.drawRect(tray, Paint()..color = const Color(0xFF12100C));
+    c.drawRect(Rect.fromLTWH(0, trayTop, sz.width, 3), Paint()..color = const Color(0xFF2A251C));
+
+    // hearts, top-left of the game view
     for (var i = 0; i < 3; i++) {
       final filled = i < hearts;
-      final r = Rect.fromLTWH(24 + i * 44, 18, 34, 30);
+      final r = Rect.fromLTWH(18 + i * 40, 14, 30, 26);
       c.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(7)),
-          Paint()..color = filled ? const Color(0xFFE23B3B) : const Color(0x55FFFFFF));
+          Paint()..color = filled ? const Color(0xFFE23B3B) : const Color(0x44FFFFFF));
     }
-    // level label
-    _text(c, level.label, const Offset(designW / 2, 44), 30, Colors.white,
-        align: TextAlign.center, weight: FontWeight.w700);
-    // straw pill
+    // level label, top centre
+    _text(c, level.label, Offset(sz.width / 2, 16), 24, Colors.white,
+        align: TextAlign.center, weight: FontWeight.w700, maxWidth: sz.width * 0.5);
+    // straw pill, top right
+    final pillW = math.min(150.0, sz.width * 0.3);
     final pill = RRect.fromRectAndRadius(
-        Rect.fromLTWH(designW - 230, 22, 200, 58), const Radius.circular(18));
-    c.drawRRect(pill, Paint()..color = const Color(0xE01E1B16));
-    _text(c, 'قش $straw', Offset(designW - 130, 32), 30, Colors.white,
-        align: TextAlign.center, weight: FontWeight.w700);
+        Rect.fromLTWH(sz.width - pillW - 16, 12, pillW, 40), const Radius.circular(14));
+    c.drawRRect(pill, Paint()..color = const Color(0xCC1E1B16));
+    _text(c, 'قش $straw', Offset(sz.width - pillW / 2 - 16, 18), 22, Colors.white,
+        align: TextAlign.center, weight: FontWeight.w700, maxWidth: pillW);
 
-    // touch controls
-    final btn = Paint()..color = const Color(0xCC1E1B16);
-    final edge = Paint()
-      ..color = const Color(0x55FFFFFF)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 2;
-    void roundBtn(double x, double y, double w, double h, String label, {double fs = 26}) {
-      final r = RRect.fromRectAndRadius(Rect.fromLTWH(x, y, w, h), const Radius.circular(18));
-      c.drawRRect(r, btn);
-      c.drawRRect(r, edge);
-      _text(c, label, Offset(x + w / 2, y + h / 2 - fs * 0.72), fs, Colors.white,
-          align: TextAlign.center, weight: FontWeight.w700);
+    // control buttons: same shape, same spacing, mirrored left and right
+    for (final b in _buttons(sz)) {
+      c.drawCircle(b.c, b.r, Paint()..color = const Color(0xFF241F17));
+      c.drawCircle(b.c.translate(0, -2), b.r - 2, Paint()..color = const Color(0xFF3A3226));
+      c.drawCircle(b.c, b.r, Paint()
+        ..color = const Color(0x66FFE7A8)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5);
+      final icon = Paint()
+        ..color = const Color(0xFFFFF3D2)
+        ..style = PaintingStyle.fill;
+      final rr = b.r;
+      switch (b.kind) {
+        case _IconKind.left:
+          c.drawPath(Path()
+            ..moveTo(b.c.dx - rr * 0.30, b.c.dy - rr * 0.42)
+            ..lineTo(b.c.dx - rr * 0.30, b.c.dy + rr * 0.42)
+            ..lineTo(b.c.dx + rr * 0.36, b.c.dy)
+            ..close(), icon);
+          break;
+        case _IconKind.right:
+          c.drawPath(Path()
+            ..moveTo(b.c.dx + rr * 0.30, b.c.dy - rr * 0.42)
+            ..lineTo(b.c.dx + rr * 0.30, b.c.dy + rr * 0.42)
+            ..lineTo(b.c.dx - rr * 0.36, b.c.dy)
+            ..close(), icon);
+          break;
+        case _IconKind.jump:
+          c.drawPath(Path()
+            ..moveTo(b.c.dx, b.c.dy - rr * 0.46)
+            ..lineTo(b.c.dx + rr * 0.40, b.c.dy + rr * 0.04)
+            ..lineTo(b.c.dx + rr * 0.16, b.c.dy + rr * 0.04)
+            ..lineTo(b.c.dx + rr * 0.16, b.c.dy + rr * 0.44)
+            ..lineTo(b.c.dx - rr * 0.16, b.c.dy + rr * 0.44)
+            ..lineTo(b.c.dx - rr * 0.16, b.c.dy + rr * 0.04)
+            ..lineTo(b.c.dx - rr * 0.40, b.c.dy + rr * 0.04)
+            ..close(), icon);
+          break;
+        case _IconKind.hoe:
+          final stick = Paint()
+            ..color = const Color(0xFFC79A5B)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = rr * 0.14
+            ..strokeCap = StrokeCap.round;
+          c.drawLine(b.c.translate(-rr * 0.26, -rr * 0.42), b.c.translate(rr * 0.18, rr * 0.34), stick);
+          final blade = Paint()..color = const Color(0xFFD8DBE0);
+          c.drawPath(Path()
+            ..moveTo(b.c.dx + rr * 0.04, b.c.dy + rr * 0.30)
+            ..lineTo(b.c.dx + rr * 0.46, b.c.dy + rr * 0.10)
+            ..lineTo(b.c.dx + rr * 0.30, b.c.dy + rr * 0.46)
+            ..close(), blade);
+          break;
+      }
+      _text(c, b.caption, Offset(b.c.dx, b.c.dy + b.r + 4), 15,
+          const Color(0xCCFFFFFF), align: TextAlign.center, maxWidth: 120);
     }
-
-    roundBtn(24, designH - 150, 96, 118, '<', fs: 34);
-    roundBtn(136, designH - 150, 96, 118, '>', fs: 34);
-    roundBtn(designW - 330, designH - 150, 140, 118, 'شوطة');
-    roundBtn(designW - 170, designH - 150, 140, 118, 'اقفز');
 
     if (finished) {
       final r = RRect.fromRectAndRadius(
-          Rect.fromCenter(center: const Offset(designW / 2, 300), width: 420, height: 150),
+          Rect.fromCenter(center: Offset(sz.width / 2, gr.center.dy), width: 320, height: 130),
           const Radius.circular(24));
       c.drawRRect(r, Paint()..color = const Color(0xE61E1B16));
-      _text(c, banner, const Offset(designW / 2, 262), 44, Colors.white,
-          align: TextAlign.center, weight: FontWeight.w700);
-      _text(c, 'المرحلة اللي بعدها...', const Offset(designW / 2, 330), 22,
-          const Color(0xCCFFFFFF), align: TextAlign.center);
+      _text(c, banner, Offset(sz.width / 2, gr.center.dy - 44), 38, Colors.white,
+          align: TextAlign.center, weight: FontWeight.w700, maxWidth: 300);
+      _text(c, 'المرحلة اللي بعدها...', Offset(sz.width / 2, gr.center.dy + 12), 18,
+          const Color(0xCCFFFFFF), align: TextAlign.center, maxWidth: 300);
     }
   }
 
@@ -655,6 +737,21 @@ class GeidiGame extends FlameGame {
     final dx = align == TextAlign.center ? at.dx - tp.width / 2 : at.dx;
     tp.paint(c, Offset(dx, at.dy));
   }
+}
+
+enum _IconKind { left, right, hoe, jump }
+
+class _Btn {
+  final Offset c;
+  final double r;
+  final _IconKind kind;
+  _Btn(this.c, this.r, this.kind);
+  String get caption => switch (kind) {
+        _IconKind.left => '',
+        _IconKind.right => '',
+        _IconKind.hoe => 'شوطة',
+        _IconKind.jump => 'اقفز',
+      };
 }
 
 extension on Color {
