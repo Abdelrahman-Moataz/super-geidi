@@ -179,6 +179,7 @@ class GeidiGame extends FlameGame {
   String banner = '';
   double bannerT = 0;
 
+  bool _autoWalk = false;
   final Map<String, AudioPlayer> _sfx = {};
   bool _audioReady = false;
 
@@ -188,6 +189,7 @@ class GeidiGame extends FlameGame {
 
   @override
   Future<void> onLoad() async {
+    _autoWalk = Uri.base.queryParameters['auto'] == '1';
     level = buildLevel(levelIndex);
     for (final n in ['jump', 'hoe', 'straw', 'stomp', 'hurt', 'win']) {
       _sfx[n] = AudioPlayer()..setReleaseMode(ReleaseMode.stop);
@@ -302,6 +304,11 @@ class GeidiGame extends FlameGame {
 
     // horizontal
     final speed = 320.0;
+    if (_autoWalk) {
+      right = true;
+      // hop continuously so the capture clears the canals instead of falling in
+      jumpHeld = onGround && (t * 3).floor() % 2 == 0;
+    }
     vx = (left ? -speed : 0) + (right ? speed : 0);
     if (vx != 0) facingRight = vx > 0;
     hx += vx * dt;
@@ -401,8 +408,35 @@ class GeidiGame extends FlameGame {
       _play('win');
       _say('voice_win');
     }
-    final vw = _viewWidth(size.toSize());
-    camX = (hx - vw / 2).clamp(-260.0, math.max(-260.0, level.endX - vw + 80));
+    _updateCamera(dt);
+  }
+
+  // ------------------------------------------------------------ camera
+  // Follows the hero with a dead zone in the middle of the view, eases toward
+  // its target instead of snapping, and stops at the level's two ends so the
+  // view never shows past the start or past the flag.
+  void _updateCamera(double dt) {
+    final sz = size.toSize();
+    final gr = _gameRect(sz);
+    final s = _scaleFor(sz);
+    final vw = gr.width / s; // world units visible across the view
+    final maxCam = math.max(0.0, level.endX + 40.0 - vw);
+
+    final deadL = camX + vw * 0.38;
+    final deadR = camX + vw * 0.62;
+    var target = camX;
+    if (hx > deadR) {
+      target = hx - vw * 0.62;
+    } else if (hx < deadL) {
+      target = hx - vw * 0.38;
+    }
+    target = target.clamp(0.0, maxCam);
+    camX += (target - camX) * math.min(1.0, dt * 9.0);
+    camX = camX.clamp(0.0, maxCam);
+
+    // he can never leave the frame, even while the camera is pinned at an edge
+    final margin = 26.0 / s;
+    hx = hx.clamp(camX + margin, camX + vw - margin);
   }
 
   void _hurt() {
@@ -423,6 +457,7 @@ class GeidiGame extends FlameGame {
 
   void nextLevel() {
     levelIndex = (levelIndex + 1) % 3;
+    camX = 0;
     level = buildLevel(levelIndex);
     eaten.clear();
     killed.clear();
@@ -471,9 +506,6 @@ class GeidiGame extends FlameGame {
       c.drawOval(Rect.fromCenter(center: Offset(x + 300, groundY + 4), width: 300, height: 140),
           Paint()..color = p.hillB);
     }
-
-    c.save();
-    c.translate(-camX, 0);
 
     // ground segments
     for (final seg in level.ground) {
@@ -569,7 +601,6 @@ class GeidiGame extends FlameGame {
     );
 
     _drawHero(c);
-    c.restore();
   }
 
   void _drawHero(Canvas c) {
