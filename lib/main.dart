@@ -47,7 +47,7 @@ class HomePage extends StatefulWidget {
 }
 
 class _HomePageState extends State<HomePage> {
-  bool _font = false;
+  bool _font = true;
   @override
   void initState() {
     super.initState();
@@ -1162,6 +1162,7 @@ class GeidiGame extends FlameGame {
 
   // hero
   double hx = 120, hy = 560, vx = 0, vy = 0;
+  double lastSafeX = 120; // the last ground he stood on, for a fall in the canal
   bool onGround = false, facingRight = true, frozen = false;
   double swing = 0, swingCd = 0, coyote = 0, jumpBuf = 0, invuln = 0;
   int hearts = 3, straw = 0;
@@ -1676,6 +1677,7 @@ class GeidiGame extends FlameGame {
 
     // canal: a splash when he goes in or skims the surface, and he wades slow
     final overWater = level.water.any((w) => hx > w[0] - 4 && hx < w[1] + 4);
+    if (onGround && !overWater) lastSafeX = hx;
     if (overWater && splashCd <= 0) {
       if (hy > groundY + 24 && vy > 0) {
         _splash(hx, groundY + 34, 16, 1.0);
@@ -1687,22 +1689,17 @@ class GeidiGame extends FlameGame {
     }
     if (overWater && hy > groundY + 20) vx *= 0.45;
 
-    // falling in the canal costs time, not a heart: he sinks, then wades out to
-    // the nearer bank, slowed for a moment. The insects are the only thing that hurts.
-    if (hy > 780) {
-      final gaps = level.water.where((w) => hx > w[0] - 30 && hx < w[1] + 30).toList();
-      if (gaps.isNotEmpty) {
-        final g = gaps.first;
-        hx = (hx - g[0]).abs() <= (hx - g[1]).abs() ? g[0] - 34 : g[1] + 34;
-        wadeT = 1.2 * me.wadeMul;
-        _splash(hx, groundY + 30, 10, 0.8);
-        _play('stomp', 0.3);
-      } else {
-        hx = math.max(120, hx - 180);
-      }
-      hy = groundY - 6;
+    // falling in the canal costs a heart and puts him back on the last ground he
+    // stood on. It is resolved 30px under the grass line, so he dips into the
+    // water in view and is never drawn below the visible band.
+    if (!dead && hy > groundY + 30) {
+      _splash(hx, groundY + 30, 14, 1.0);
+      _play('stomp', 0.3);
+      hx = lastSafeX;
+      hy = groundY;
       vy = 0;
       onGround = true;
+      _hurt();
     }
 
     // coins
@@ -1888,6 +1885,7 @@ class GeidiGame extends FlameGame {
       stickKnob = Offset.zero;
       banner = 'خلصت';
       bannerT = 0;
+      invuln = 0; // the death frame is drawn normally, not mid-flash
       haptics.buzz(140);
     }
   }
@@ -1920,6 +1918,7 @@ class GeidiGame extends FlameGame {
     level = buildLevel(levelIndex);
     hx = 120;
     hy = groundY;
+    lastSafeX = 120;
     vx = 0;
     vy = 0;
     hearts = me.hearts;
@@ -1959,6 +1958,7 @@ class GeidiGame extends FlameGame {
     powerT = me.startPower >= 0 ? 9 : 0;
     hx = 120;
     hy = groundY;
+    lastSafeX = 120;
     vy = 0;
     finished = false;
     banner = '';
@@ -2577,14 +2577,15 @@ class GeidiGame extends FlameGame {
           const Color(0xCCFFFFFF), align: TextAlign.center, maxWidth: 120);
     }
 
-    if (finished) {
+    if (finished || dead) {
       final r = RRect.fromRectAndRadius(
           Rect.fromCenter(center: Offset(sz.width / 2, gr.center.dy), width: 320, height: 130),
           const Radius.circular(24));
       c.drawRRect(r, Paint()..color = const Color(0xE61E1B16));
       _text(c, banner, Offset(sz.width / 2, gr.center.dy - 44), 38, Colors.white,
           align: TextAlign.center, weight: FontWeight.w700, maxWidth: 300);
-      _text(c, 'المرحلة اللي بعدها...', Offset(sz.width / 2, gr.center.dy + 12), 18,
+      _text(c, dead ? 'دوس عشان تبدأ من تاني' : 'المرحلة اللي بعدها...',
+          Offset(sz.width / 2, gr.center.dy + 12), 18,
           const Color(0xCCFFFFFF), align: TextAlign.center, maxWidth: 300);
     }
   }
@@ -2941,7 +2942,7 @@ class RosterPage extends StatefulWidget {
 }
 
 class _RosterPageState extends State<RosterPage> {
-  bool _font = false;
+  bool _font = true;
   @override
   void initState() {
     super.initState();
@@ -3509,7 +3510,7 @@ class _ComparePageState extends State<ComparePage>
   late final AnimationController _c =
       AnimationController(vsync: this, duration: const Duration(seconds: 4))
         ..repeat();
-  bool _font = false;
+  bool _font = true;
   @override
   void initState() {
     super.initState();
@@ -3618,7 +3619,7 @@ class _DirPageState extends State<DirPage> with SingleTickerProviderStateMixin {
   late final AnimationController _c =
       AnimationController(vsync: this, duration: const Duration(seconds: 4))
         ..repeat();
-  bool _font = false;
+  bool _font = true;
   @override
   void initState() {
     super.initState();
