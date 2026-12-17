@@ -18,11 +18,16 @@ class GeidiApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
         debugShowCheckedModeBanner: false,
         title: 'سوبر جعيدي',
-        home: (Uri.base.queryParameters['probe'] ?? '0') == '0'
-            ? const GamePage()
-            : ProbePage(
-                layers:
-                    int.tryParse(Uri.base.queryParameters['probe'] ?? '1') ?? 1),
+        home: (Uri.base.queryParameters['cmp'] ?? '0') == '1'
+            ? const ComparePage()
+            : (Uri.base.queryParameters['roster'] ?? '0') == '1'
+            ? const RosterPage()
+            : (Uri.base.queryParameters['probe'] ?? '0') == '0'
+                ? const GamePage()
+                : ProbePage(
+                    layers: int.tryParse(
+                            Uri.base.queryParameters['probe'] ?? '1') ??
+                        1),
       );
 }
 
@@ -339,7 +344,7 @@ class _GamePageState extends State<GamePage> {
                     ),
                     const SizedBox(width: 12),
                     const Expanded(
-                      child: Text('بتجمع القش وانت ماشي في المراحل',
+                      child: Text('بتجمع القش وانت ماشي، والأسعار بتزيد من فوق لتحت',
                           style: TextStyle(
                               fontFamily: 'Cairo',
                               fontSize: 14,
@@ -404,16 +409,15 @@ class _GamePageState extends State<GamePage> {
                     ? const Color(0xFF6A5326)
                     : const Color(0xFF332C22)),
       ),
-      child: Row(
+      child: Stack(
         children: [
-          Container(
-            width: 34,
-            height: 34,
-            decoration: BoxDecoration(
-              color: spec.robe,
-              shape: BoxShape.circle,
-              border: Border.all(color: spec.sash, width: 4),
-            ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+          SizedBox(
+            width: 106,
+            height: 112,
+            child: CustomPaint(painter: CharThumb(spec: spec)),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -423,27 +427,47 @@ class _GamePageState extends State<GamePage> {
                 Text(spec.name,
                     style: TextStyle(
                         fontFamily: 'Cairo',
-                        fontSize: 19,
+                        fontSize: 21,
                         color: owned ? const Color(0xFFFFF3D2) : const Color(0xFFE8DFC9),
                         fontWeight: FontWeight.w700)),
                 const SizedBox(height: 2),
                 Text(spec.trait,
                     style: const TextStyle(
                         fontFamily: 'Cairo', fontSize: 14, color: Color(0xFF8A7F6B))),
+                const SizedBox(height: 4),
+                // the ability in his words, on the card, next to the price
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
+                  decoration: BoxDecoration(
+                      color: const Color(0xFF2A2318),
+                      borderRadius: BorderRadius.circular(7)),
+                  child: Text(spec.ab,
+                      style: const TextStyle(
+                          fontFamily: 'Cairo',
+                          fontSize: 12,
+                          height: 1.6,
+                          color: Color(0xFFFFE7A8),
+                          fontWeight: FontWeight.w700)),
+                ),
               ],
             ),
           ),
-          const SizedBox(width: 10),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-            decoration: BoxDecoration(
-                color: badgeColor, borderRadius: BorderRadius.circular(12)),
-            child: Text(badge,
-                style: TextStyle(
-                    fontFamily: 'Cairo',
-                    fontSize: 16,
-                    color: badgeInk,
-                    fontWeight: FontWeight.w700)),
+            ],
+          ),
+          Positioned(
+            top: 0,
+            left: 0,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+              decoration: BoxDecoration(
+                  color: badgeColor, borderRadius: BorderRadius.circular(12)),
+              child: Text(badge,
+                  style: TextStyle(
+                      fontFamily: 'Cairo',
+                      fontSize: 16,
+                      color: badgeInk,
+                      fontWeight: FontWeight.w700)),
+            ),
           ),
         ],
       ),
@@ -607,7 +631,7 @@ void drawGeidi(
     if (scale != 1) c.scale(scale);
     if (me.hScale != 1 || me.wScale != 1) c.scale(me.wScale, me.hScale);
     if (!facingRight) c.scale(-1, 1);
-    c.rotate(lean);
+    c.rotate(lean + me.stoop);
     c.translate(0, moving ? math.sin(phase * 2) * 1.8 : 0.0);
     final skin = Paint()..color = me.skin;
     final robe = Paint()..color = me.robe;
@@ -624,21 +648,32 @@ void drawGeidi(
           ? math.sin(phase + (back ? math.pi : 0)) * 0.92
           : (air ? (back ? -0.42 : 0.30) : 0.0);
       c.save();
-      c.translate(back ? -7 : 7, -26);
+      c.translate(back ? -6 : 6, -26);
       c.rotate(sw);
-      c.drawRect(Rect.fromCenter(center: const Offset(0, 12), width: 11, height: 26), edge);
-      c.drawRect(Rect.fromCenter(center: const Offset(0, 12), width: 9, height: 24),
-          Paint()..color = const Color(0xFF59422E));
-      // bare foot
-      c.drawRect(Rect.fromCenter(center: const Offset(1, 24), width: 13, height: 7),
-          Paint()..color = const Color(0xFF8A6238));
+      final trouser = me.outfit == 1;
+      c.drawRect(Rect.fromCenter(center: const Offset(0, 12), width: 14, height: 26), edge);
+      c.drawRect(Rect.fromCenter(center: const Offset(0, 12), width: 12, height: 25),
+          Paint()..color = trouser ? const Color(0xFF3B4A63) : const Color(0xFF59422E));
+      if (me.feet == 2) {
+        c.drawRect(Rect.fromCenter(center: const Offset(1, 25), width: 15, height: 9),
+            Paint()..color = const Color(0xFF2E2620));
+      } else if (me.feet == 1) {
+        c.drawRect(Rect.fromCenter(center: const Offset(1, 25), width: 15, height: 5),
+            Paint()..color = const Color(0xFF7A5230));
+        c.drawRect(Rect.fromCenter(center: const Offset(1, 21), width: 12, height: 2.5),
+            Paint()..color = const Color(0xFF7A5230));
+      } else {
+        c.drawRect(Rect.fromCenter(center: const Offset(1, 24), width: 14, height: 7),
+            Paint()..color = const Color(0xFF8A6238));
+      }
       c.restore();
     }
 
     // galabeya: a flared cloth whose hem swings, trails behind him and lifts
     // off the ground when he jumps
     Path robePath(double g) {
-      final hem = (me.longDress ? -11.0 : -26.0) - hemLift + g;
+      final shortHem = me.outfit == 1 ? -34.0 : (me.longDress ? -11.0 : -26.0);
+      final hem = shortHem - hemLift + g;
       final trail = moving ? -7.5 * spd : 0.0;
       final s1 = sway + trail;
       return Path()
@@ -652,6 +687,18 @@ void drawGeidi(
 
     c.drawPath(robePath(2.2), edge);
     c.drawPath(robePath(0), robe);
+    if (me.outfit == 2) {
+      // a cloak thrown over one shoulder, hanging to the knee
+      c.drawPath(
+          Path()
+            ..moveTo(-15, -56)
+            ..lineTo(6, -58)
+            ..quadraticBezierTo(16 + sway, -34, 12 + sway, -18 - hemLift)
+            ..lineTo(-12 + sway, -20 - hemLift)
+            ..quadraticBezierTo(-19, -38, -15, -56)
+            ..close(),
+          Paint()..color = _shade(me.sash, 0.25));
+    }
     // cloth folds: two soft creases that travel with the swing
     for (var i = 0; i < 2; i++) {
       final fx = (i == 0 ? -7.0 : 7.0) + sway * 0.5;
@@ -756,6 +803,19 @@ void drawGeidi(
       c.drawCircle(Offset(14, -80 + bob), 6.5, Paint()..color = me.hair);
       c.drawCircle(Offset(-14, -80 + bob), 3.2, Paint()..color = me.sash);
       c.drawCircle(Offset(14, -80 + bob), 3.2, Paint()..color = me.sash);
+    } else if (me.head == 5) {
+      // bare head with hair
+      c.drawCircle(Offset(0, -80 + bob), 14.2, Paint()..color = me.hair);
+      c.drawRect(Rect.fromCenter(center: Offset(0, -86 + bob), width: 26, height: 8),
+          Paint()..color = me.hair);
+    } else if (me.head == 6) {
+      // a wide straw hat
+      c.drawOval(Rect.fromCenter(center: Offset(0, -86 + bob), width: 54, height: 13),
+          Paint()..color = const Color(0xFFD9B45E));
+      c.drawOval(Rect.fromCenter(center: Offset(0, -86 + bob), width: 50, height: 10),
+          Paint()..color = const Color(0xFFC39E48));
+      c.drawOval(Rect.fromCenter(center: Offset(0, -94 + bob), width: 26, height: 15),
+          Paint()..color = const Color(0xFFD9B45E));
     } else {
       // tarboosh: a short red cap with a tassel
       c.drawRect(Rect.fromCenter(center: Offset(0, -88 + bob), width: 24, height: 15),
@@ -784,9 +844,20 @@ void drawGeidi(
       c.drawRect(Rect.fromCenter(center: const Offset(0, 17), width: 7, height: 60), edge);
       c.drawRect(Rect.fromCenter(center: const Offset(0, 17), width: 5, height: 58),
           Paint()..color = const Color(0xFF9E6B38));
-      c.drawRect(Rect.fromCenter(center: const Offset(6, -11), width: 21, height: 10), edge);
-      c.drawRect(Rect.fromCenter(center: const Offset(6, -11), width: 19, height: 8),
+      c.save();
+      c.translate(3, -12);
+      c.rotate(-0.62);
+      c.drawRRect(
+          RRect.fromRectAndRadius(
+              Rect.fromCenter(center: const Offset(11, 0), width: 24, height: 7),
+              const Radius.circular(2)),
+          edge);
+      c.drawRRect(
+          RRect.fromRectAndRadius(
+              Rect.fromCenter(center: const Offset(11, 0), width: 22, height: 5),
+              const Radius.circular(2)),
           Paint()..color = const Color(0xFFB8BCC7));
+      c.restore();
     } else if (me.carry == 1 || me.carry == 6) {
       // a long stick / cane, planted on the ground beside him
       final wood = Paint()..color = const Color(0xFF7A5230);
@@ -853,6 +924,21 @@ void drawGeidi(
               ..style = PaintingStyle.stroke
               ..strokeWidth = 2.4);
       }
+    } else if (me.carry == 7) {
+      // nothing in his hands: they sit on his hips
+      c.translate(0, -44);
+      for (var i = 0; i < 2; i++) {
+        c.drawRect(
+            Rect.fromCenter(center: Offset(i == 0 ? -19.0 : 19.0, 0), width: 7, height: 20),
+            Paint()..color = me.skin);
+      }
+    } else if (me.carry == 8) {
+      // a water jar balanced on one shoulder
+      c.translate(15, -64);
+      c.drawOval(Rect.fromCenter(center: Offset.zero, width: 26, height: 30),
+          Paint()..color = const Color(0xFFB8703C));
+      c.drawOval(Rect.fromCenter(center: const Offset(0, -13), width: 12, height: 7),
+          Paint()..color = const Color(0xFF8C5028));
     } else {
       // a slingshot in the raised hand
       c.translate(17, -56);
@@ -1012,6 +1098,9 @@ class CharSpec {
   final double wadeMul; // how long he is slow climbing out of a canal
   final bool crateTouch; // breaks crates by walking into them
   final int startPower; // -1 none, else a power-up he starts the level with
+  final int outfit; // 0 galabeya, 1 shirt and trousers, 2 cloak, 3 tunic
+  final int feet; // 0 bare, 1 sandals, 2 boots
+  final double stoop; // forward lean, for the old man
   const CharSpec(this.name, this.trait, this.price, this.robe, this.sash,
       this.skin, this.speedMul, this.reachMul, this.hearts,
       {this.hScale = 1.0,
@@ -1027,7 +1116,10 @@ class CharSpec {
       this.jumpMul = 1.0,
       this.wadeMul = 1.0,
       this.crateTouch = false,
-      this.startPower = -1});
+      this.startPower = -1,
+      this.outfit = 0,
+      this.feet = 0,
+      this.stoop = 0});
 }
 
 // prices climb 15, 25, 40, 50, 60, 70, 80, 90, 110 so the first two are one
@@ -1035,13 +1127,15 @@ class CharSpec {
 const List<CharSpec> cast = [
   CharSpec('جعيدي', 'من غير عيوب ومن غير ميزة', 0, Color(0xFFFDF7EB),
       Color(0xFFE63D33), Color(0xFFD99E6B), 1.0, 1.0, 3, ab: 'متوازن'),
-  CharSpec('حمدي الشاطر', 'بيجري أسرع من جعيدي', 15, Color(0xFFDCE9F7),
+  CharSpec('حمدي الشاطر', 'بيجري أسرع من جعيدي', 15, Color(0xFF9CC3E8),
       Color(0xFF2C6FD1), Color(0xFFD99E6B), 1.18, 1.0, 3,
-      hScale: 1.03, wScale: 0.93, ab: 'سرعة'),
-  CharSpec('عم صابر', 'قلبه زيادة، وبيطلع من الترعة على طول', 40, Color(0xFFEFE6CF),
+      hScale: 1.06, wScale: 0.88, head: 5, carry: 7, beard: 0,
+      outfit: 1, feet: 1, hair: Color(0xFF241812), ab: 'سرعة'),
+  CharSpec('عم صابر', 'قلبه زيادة، وبيطلع من الترعة على طول', 40, Color(0xFFD9CFB4),
       Color(0xFF3C7A46), Color(0xFFC98B57), 0.9, 1.0, 4,
-      hScale: 0.88, wScale: 1.08, head: 1, carry: 1, beard: 2,
-      hair: Color(0xFFF2EDE4), ab: 'عصاية', wadeMul: 0.3),
+      hScale: 0.84, wScale: 1.14, head: 1, carry: 1, beard: 2,
+      outfit: 2, feet: 1, stoop: 0.10, hair: Color(0xFFF2EDE4),
+      ab: 'عصاية', wadeMul: 0.3),
   CharSpec('ست أمينة', 'شوطتها أطول، بتوصل أبعد', 80, Color(0xFFF6E7D8),
       Color(0xFFB3508C), Color(0xFFD99E6B), 1.0, 1.4, 3,
       wScale: 0.96, head: 2, beard: 0, ab: 'مدى'),
@@ -1051,7 +1145,8 @@ const List<CharSpec> cast = [
       longDress: false, hair: Color(0xFF3A2418), ab: 'مغناطيس', magnetMul: 2.1),
   CharSpec('رجب الطويل', 'طول إيده، بيوصل من بعيد خالص', 190, Color(0xFFE7E1CF),
       Color(0xFF2F5F8F), Color(0xFFB87F4F), 0.95, 1.5, 3,
-      hScale: 1.16, wScale: 0.82, head: 1, carry: 1, beard: 1, ab: 'مدى'),
+      hScale: 1.18, wScale: 0.78, head: 6, carry: 8, beard: 1,
+      outfit: 3, feet: 0, hair: Color(0xFF3A2418), ab: 'مدى'),
   CharSpec('الست فاطمة', 'السلسلة بتفضل شغالة معاها أطول', 260,
       Color(0xFFEFE3D0), Color(0xFF9B4A2F), Color(0xFFD99E6B), 0.86, 1.1, 4,
       hScale: 1.06, head: 2, carry: 3, beard: 0, ab: 'سلسلة',
@@ -1119,6 +1214,9 @@ class GeidiGame extends FlameGame {
   }
 
   bool left = false, right = false, jumpHeld = false, attackHeld = false;
+  // ?ctl=old keeps the snap controls so he can feel the difference in one
+  // session; the ramp is the default
+  bool oldControls = false;
   double analog = 0;            // -1..1 from the thumbstick, magnitude is speed
   Offset stickKnob = Offset.zero;
   bool prevJump = false, prevAttack = false;
@@ -1132,6 +1230,16 @@ class GeidiGame extends FlameGame {
   int powerKind = -1;
   double powerT = 0;
   double camX = 0;
+  // the backdrop (sky, hills, palms, cane, ground, canals, platforms) never
+  // changes within a level, so it is recorded once into a picture covering a
+  // band of world width and blitted each frame. Rebuilt only when the camera
+  // leaves the band, which is every second or two of running.
+  ui.Picture? _bgPic;
+  double _bgBandStart = double.negativeInfinity;
+  double _bgCamY = 0;
+  double _viewX = 0; // where the backdrop helpers think the camera is
+  double _viewW = 1280;
+  static const double _bandW = 2560;
   bool finished = false;
   double abPulse = 0; // the HUD ability chip flashes when the ability fires
   String banner = '';
@@ -1195,6 +1303,7 @@ class GeidiGame extends FlameGame {
   @override
   Future<void> onLoad() async {
     _autoWalk = Uri.base.queryParameters['auto'] == '1';
+    oldControls = Uri.base.queryParameters['ctl'] == 'old';
     level = buildLevel(levelIndex);
     if (!audioEnabled) return;
     for (final n in ['jump', 'hoe', 'straw', 'stomp', 'hurt', 'win']) {
@@ -1397,7 +1506,16 @@ class GeidiGame extends FlameGame {
         final travel = sr * 0.54;
         var d = p - sc;
         if (d.distance > travel) d = d / d.distance * travel;
-        analog = (d.dx / travel).clamp(-1.0, 1.0);
+        // a dead zone, then a ramp from zero: a small push past the edge is a
+        // slow walk instead of a jump to a third of top speed
+        final dz = travel * 0.12;
+        final mag = d.distance;
+        if (mag <= dz) {
+          analog = 0;
+        } else {
+          final ramp = ((mag - dz) / (travel - dz)).clamp(0.0, 1.0);
+          analog = (d.dx / mag) * ramp;
+        }
         stickKnob = d;
         if (d.dy < -travel * 0.55) jumpHeld = true;
       }
@@ -1461,9 +1579,28 @@ class GeidiGame extends FlameGame {
         }
       }
     }
-    vx = _autoWalk ? speed : analog * speed;
+    final targetVx = _autoWalk ? speed : analog * speed;
+    if (oldControls) {
+      vx = targetVx;
+    } else {
+      // a body, not a cursor: ~0.15 s to top speed on the ground, ~0.11 s to
+      // stop, and near instant in the air so a jump stays under his thumb
+      final accel = onGround ? 2100.0 : 9000.0;
+      final decel = onGround ? 2900.0 : 9000.0;
+      if (targetVx.abs() < 1) {
+        if (vx.abs() <= decel * dt) {
+          vx = 0;
+        } else {
+          vx -= vx.sign * decel * dt;
+        }
+      } else if ((targetVx - vx).abs() <= accel * dt) {
+        vx = targetVx;
+      } else {
+        vx += (targetVx - vx).sign * accel * dt;
+      }
+    }
     if (wadeT > 0) vx *= 0.4; // climbing out of the canal: slow, and that is the cost
-    if (vx.abs() < 12) vx = 0;
+    if (vx.abs() < 12 && targetVx.abs() < 1) vx = 0;
     if (vx != 0) facingRight = vx > 0;
     hx += vx * dt;
 
@@ -1772,11 +1909,17 @@ class GeidiGame extends FlameGame {
     t = 0;
     invuln = 0;
     abPulse = 0;
+    _bgPic?.dispose();
+    _bgPic = null;
+    _bgBandStart = double.negativeInfinity;
   }
 
   void nextLevel() {
     levelIndex = (levelIndex + 1) % 3;
     camX = 0;
+    _bgPic?.dispose();
+    _bgPic = null;
+    _bgBandStart = double.negativeInfinity;
     level = buildLevel(levelIndex);
     eaten.clear();
     killed.clear();
@@ -1813,14 +1956,48 @@ class GeidiGame extends FlameGame {
     final nudge = shake > 0 ? (shake / 0.2).clamp(0.0, 1.0) : 0.0;
     canvas.translate(-camX + math.sin(t * 92) * shakeAmp * nudge,
         -camY + math.cos(t * 77) * shakeAmp * 0.6 * nudge);
-    _drawScene(canvas, camY);
+    _ensureBackdrop(camY);
+    final pic = _bgPic;
+    if (pic != null) {
+      canvas.save();
+      canvas.translate(_bgBandStart, 0);
+      canvas.drawPicture(pic);
+      canvas.restore();
+    } else {
+      _viewX = camX;
+      _viewW = designW;
+      _drawSceneStatic(canvas, camY);
+    }
+    _drawSceneLive(canvas);
     canvas.restore();
 
     _drawHud(canvas, sz, gr);
     _drawPowerHud(canvas, sz);
   }
 
-  void _drawScene(Canvas c, double camY) {
+  void _ensureBackdrop(double camY) {
+    final inside = _bgPic != null &&
+        camX >= _bgBandStart &&
+        camX + designW <= _bgBandStart + _bandW &&
+        camY == _bgCamY;
+    if (inside) return;
+    // the band must contain the whole view, so it is aligned to the camera and
+    // rebuilt only when the view would run off its right edge
+    final start = (camX / _bandW).floor() * _bandW;
+    final rec = ui.PictureRecorder();
+    final pc = Canvas(rec);
+    pc.translate(-start, 0); // record in band-local coordinates
+    _viewX = start;
+    _viewW = _bandW;
+    _drawSceneStatic(pc, camY);
+    final made = rec.endRecording();
+    _bgPic?.dispose();
+    _bgPic = made;
+    _bgBandStart = start;
+    _bgCamY = camY;
+  }
+
+  void _drawSceneStatic(Canvas c, double camY) {
     final p = fieldPal;
     c.drawCircle(Offset(camX + 1010, camY + 130), 58, Paint()..color = const Color(0xFFFFF6D0));
     c.drawCircle(Offset(camX + 1010, camY + 130), 72, Paint()..color = const Color(0x33FFFFFF));
@@ -1831,7 +2008,7 @@ class GeidiGame extends FlameGame {
     // ground segments
     for (final seg in level.ground) {
       final x0 = seg[0], x1 = seg[1];
-      if (x1 < camX - 100 || x0 > camX + designW + 100) continue;
+      if (x1 < _viewX - 100 || x0 > _viewX + _viewW + 100) continue;
       final w = x1 - x0;
       c.drawRect(Rect.fromLTWH(x0, groundY, w, 400), Paint()..color = p.soil);
       c.drawRect(Rect.fromLTWH(x0, groundY + 180, w, 220), Paint()..color = p.soilDark);
@@ -1858,7 +2035,7 @@ class GeidiGame extends FlameGame {
     // canal: a real cut with walls, water inside and reeds on the lip
     for (final wtr in level.water) {
       final x0 = wtr[0], x1 = wtr[1], w = x1 - x0;
-      if (x1 < camX - 100 || x0 > camX + designW + 100) continue;
+      if (x1 < _viewX - 100 || x0 > _viewX + _viewW + 100) continue;
       const lip = groundY + 32;
       c.drawRect(Rect.fromLTWH(x0, groundY, w, 360), Paint()..color = p.soilDark.withValues(alpha: 0.85));
       c.drawRect(Rect.fromLTWH(x0, groundY, 14, 360), Paint()..color = p.soilDark);
@@ -1876,12 +2053,15 @@ class GeidiGame extends FlameGame {
     // platforms
     for (final pl in level.platforms) {
       final px = pl[0], py = pl[1], pw = pl[2];
-      if (px < camX - 200 || px > camX + designW + 200) continue;
+      if (px < _viewX - 200 || px > _viewX + _viewW + 200) continue;
       c.drawRect(Rect.fromLTWH(px - pw / 2, py - 16, pw, 32), Paint()..color = p.platform);
       c.drawRect(Rect.fromLTWH(px - pw / 2, py - 22, pw, 8),
           Paint()..color = const Color(0xFFFFE28A));
     }
 
+  }
+
+  void _drawSceneLive(Canvas c) {
     // crates
     for (var i = 0; i < level.crates.length; i++) {
       final cr = level.crates[i];
@@ -2029,8 +2209,8 @@ class GeidiGame extends FlameGame {
 
   void _drawHills(Canvas c) {
     final p = fieldPal;
-    var x = (camX - 300) - (camX - 300) % 200;
-    while (x < camX + 1500) {
+    var x = (_viewX - 300) - (_viewX - 300) % 200;
+    while (x < _viewX + _viewW + 300) {
       c.drawCircle(Offset(x, groundY - 20), 120, Paint()..color = p.hillA);
       c.drawCircle(Offset(x + 60, groundY - 4), 96, Paint()..color = p.hillB);
       x += 200;
@@ -2039,8 +2219,8 @@ class GeidiGame extends FlameGame {
 
   void _drawDecor(Canvas c) {
     final p = fieldPal;
-    final from = camX - 250;
-    final to = camX + 1450;
+    final from = _viewX - 250;
+    final to = _viewX + _viewW + 250;
 
     var x = from - from % 340;
     while (x < to) {
@@ -2212,7 +2392,7 @@ class GeidiGame extends FlameGame {
         Paint()..color = _darken(hc, 0.12));
   }
 
-  void _drawHero(Canvas c) => drawGeidi(c,
+  void _drawHero(Canvas c) => drawHeroReal(c,
         me: me,
         at: Offset(hx, hy),
         t: t,
@@ -2220,8 +2400,7 @@ class GeidiGame extends FlameGame {
         vy: vy,
         onGround: onGround,
         facingRight: facingRight,
-        swing: swing,
-        blink: invuln > 0 && (t * 12).floor() % 2 == 0);
+        swing: swing);
 
   void _drawHud(Canvas c, Size sz, Rect gr) {
     final band = _bandHeight(sz);
@@ -2693,4 +2872,623 @@ class _ProbePageState extends State<ProbePage>
     }
     return Scaffold(backgroundColor: const Color(0xFF101418), body: content);
   }
+}
+
+// ------------------------------------------------------- character thumb
+class CharThumb extends CustomPainter {
+  CharThumb({required this.spec});
+  final CharSpec spec;
+  @override
+  void paint(Canvas c, Size s) {
+    final k = math.min(s.width / 96, s.height / 118);
+    c.drawOval(
+        Rect.fromCenter(
+            center: Offset(s.width / 2, s.height - 5),
+            width: 54 * k,
+            height: 12 * k),
+        Paint()..color = const Color(0x33000000));
+    drawGeidi(c,
+        me: spec,
+        at: Offset(s.width / 2, s.height - 5),
+        t: 0,
+        hoeTilt: -0.28,
+        scale: k);
+  }
+
+  @override
+  bool shouldRepaint(covariant CharThumb old) => old.spec != spec;
+}
+
+// ------------------------------------------------------- roster sheet
+// ?roster=1 is the sheet of the ten, so the whole cast can be judged together
+// at the size it is drawn on a phone.
+class RosterPage extends StatefulWidget {
+  const RosterPage({super.key});
+  @override
+  State<RosterPage> createState() => _RosterPageState();
+}
+
+class _RosterPageState extends State<RosterPage> {
+  bool _font = false;
+  @override
+  void initState() {
+    super.initState();
+    _loadFont();
+  }
+
+  Future<void> _loadFont() async {
+    final loader = FontLoader('Cairo')
+      ..addFont(rootBundle.load('assets/fonts/Cairo.ttf'));
+    await loader.load();
+    if (mounted) setState(() => _font = true);
+  }
+
+  Widget _cell(int i) {
+    final s = cast[i];
+    final price = s.price == 0 ? 'من الأول' : '${s.price} قش';
+    return Container(
+      decoration: BoxDecoration(
+        color: const Color(0xFFFBF3DF),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+            color: i == 0 ? const Color(0xFF2F6B34) : const Color(0xFFC9A46B),
+            width: i == 0 ? 3 : 2),
+      ),
+      padding: const EdgeInsets.fromLTRB(6, 8, 6, 6),
+      child: Column(
+        children: [
+          Text(s.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontFamily: _font ? 'Cairo' : null,
+                  fontSize: 17,
+                  height: 1.5,
+                  fontWeight: FontWeight.w800,
+                  color: const Color(0xFF2A2018))),
+          Text(s.trait,
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                  fontFamily: _font ? 'Cairo' : null,
+                  fontSize: 11,
+                  height: 1.4,
+                  color: const Color(0xFF6B5B44))),
+          Expanded(
+            child: LayoutBuilder(
+              builder: (ctx, box) => CustomPaint(
+                  size: Size(box.maxWidth, box.maxHeight),
+                  painter: CharThumb(spec: s)),
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 2),
+            decoration: BoxDecoration(
+              color:
+                  s.price == 0 ? const Color(0xFF2F6B34) : const Color(0xFF6A5326),
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: Text(price,
+                style: TextStyle(
+                    fontFamily: _font ? 'Cairo' : null,
+                    fontSize: 12,
+                    height: 1.5,
+                    fontWeight: FontWeight.w700,
+                    color: const Color(0xFFFFE7A8))),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFF1C2A1A),
+      body: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Text('عيلة البلد',
+                      style: TextStyle(
+                          fontFamily: _font ? 'Cairo' : null,
+                          fontSize: 25,
+                          height: 1.5,
+                          fontWeight: FontWeight.w800,
+                          color: const Color(0xFFFFE7A8))),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text('عشر شخصيات، كل واحد شكله وحكايته',
+                        style: TextStyle(
+                            fontFamily: _font ? 'Cairo' : null,
+                            fontSize: 13,
+                            height: 1.5,
+                            color: const Color(0xFFB9AE99))),
+                  ),
+                  Text('${cast.length}',
+                      style: TextStyle(
+                          fontFamily: _font ? 'Cairo' : null,
+                          fontSize: 25,
+                          fontWeight: FontWeight.w800,
+                          color: const Color(0xFF6DB473))),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Expanded(
+                child: LayoutBuilder(builder: (ctx, box) {
+                  final wide = box.maxWidth > box.maxHeight;
+                  return GridView.count(
+                    crossAxisCount: wide ? 5 : 2,
+                    mainAxisSpacing: 8,
+                    crossAxisSpacing: 8,
+                    childAspectRatio: wide ? 0.84 : 0.76,
+                    physics: const NeverScrollableScrollPhysics(),
+                    children: [for (var i = 0; i < cast.length; i++) _cell(i)],
+                  );
+                }),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+// ------------------------------------------------------- the hero, drawn properly
+// Same character, built from anatomy instead of boxes: shoulders that taper to a
+// waist, arms with elbows, legs with knees, a face with a nose and a shaped
+// moustache, one light direction from the upper left, and a contact shadow so he
+// stands on the ground instead of floating over it.
+void drawHeroReal(
+  Canvas c, {
+  required CharSpec me,
+  required Offset at,
+  double t = 0,
+  double vx = 0,
+  double vy = 0,
+  bool onGround = true,
+  bool facingRight = true,
+  double swing = -1,
+  double scale = 1,
+}) {
+  final moving = vx.abs() > 8;
+  final spd = (vx.abs() / 320).clamp(0.0, 1.6);
+  final phase = t * 9.5 * (moving ? (0.55 + spd) : 0.0);
+  final air = !onGround;
+  final ink = Paint()..color = const Color(0xFF22190F);
+  final robe = Paint()..color = me.robe;
+  final robeShade = Paint()..color = _shade(me.robe, 0.16);
+  final robeDeep = Paint()..color = _shade(me.robe, 0.30);
+  final skin = Paint()..color = me.skin;
+  final skinShade = Paint()..color = _shade(me.skin, 0.14);
+  final sash = Paint()..color = me.sash;
+  final limb = Paint()
+    ..color = const Color(0xFF5A422C)
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round;
+  final limbDark = Paint()
+    ..color = const Color(0xFF3E2C1C)
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round;
+  final skinLine = Paint()
+    ..color = me.skin
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round;
+
+  c.save();
+  c.translate(at.dx, at.dy);
+  if (scale != 1) c.scale(scale);
+  if (!facingRight) c.scale(-1, 1);
+  c.rotate(me.stoop);
+
+  // contact shadow, pinned to the ground
+  if (onGround) {
+    c.drawOval(
+        Rect.fromCenter(center: const Offset(0, 1), width: 52, height: 12),
+        Paint()..color = const Color(0x33000000));
+  }
+
+  final bob = moving ? math.sin(phase * 2) * 1.2 : math.sin(t * 1.6) * 0.8;
+  final lift = air ? (vy < 0 ? 6.0 : 2.0) : 0.0;
+
+  // ---- legs: hip, knee, ankle, with the knee folding on the stride
+  void leg(bool back) {
+    final sw = moving
+        ? math.sin(phase + (back ? math.pi : 0)) * 0.75
+        : (air ? (back ? -0.35 : 0.25) : 0.0);
+    final hip = Offset(back ? -7.5 : 7.5, -42 + bob);
+    final knee = Offset(hip.dx + math.sin(sw) * 14, hip.dy + math.cos(sw) * 17);
+    final ankle = Offset(knee.dx + math.sin(sw * 0.3) * 3, knee.dy + 18);
+    // each leg is its own tapered limb with a thin outline, so the gap between
+    // them stays a gap instead of turning into one dark mass
+    final legPath = Path()
+      ..moveTo(hip.dx - 5.0, hip.dy)
+      ..lineTo(hip.dx + 5.0, hip.dy)
+      ..quadraticBezierTo(knee.dx + 4.2, knee.dy, ankle.dx + 3.0, ankle.dy)
+      ..lineTo(ankle.dx - 3.0, ankle.dy)
+      ..quadraticBezierTo(knee.dx - 4.2, knee.dy, hip.dx - 5.0, hip.dy)
+      ..close();
+    c.drawPath(legPath,
+        Paint()..color = back ? const Color(0xFF3E2C1C) : const Color(0xFF6B4E32));
+    c.drawPath(legPath,
+        Paint()
+          ..color = const Color(0xFF241A10)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.6);
+    // the knee, so the bend is legible
+    c.drawCircle(Offset(knee.dx, knee.dy), 4.4,
+        Paint()..color = back ? const Color(0xFF3E2C1C) : const Color(0xFF6B4E32));
+    // foot: sole plus the toes, flat on the ground
+    final fy = ankle.dy;
+    if (me.feet == 2) {
+      c.drawRRect(
+          RRect.fromRectAndRadius(
+              Rect.fromLTWH(ankle.dx - 6, fy - 3, 19, 9), const Radius.circular(3)),
+          Paint()..color = const Color(0xFF2E2620));
+    } else {
+      c.drawRRect(
+          RRect.fromRectAndRadius(
+              Rect.fromLTWH(ankle.dx - 6, fy - 2, 17, 7), const Radius.circular(3)),
+          Paint()..color = const Color(0xFF9A6B3C));
+      if (me.feet == 1) {
+        c.drawRect(Rect.fromLTWH(ankle.dx - 5, fy - 1, 15, 2.4),
+            Paint()..color = const Color(0xFF6B4526));
+      }
+    }
+  }
+
+  leg(true);
+
+  // ---- galabeya: a cloth with a waist, shoulders and folds
+  final hemY = (me.longDress ? -16.0 : -30.0) - lift;
+  final swayX = moving ? -5.5 * spd : math.sin(t * 1.6) * 1.2;
+  final body = Path()
+    ..moveTo(-15, -74 + bob) // left shoulder
+    ..lineTo(15, -74 + bob) // right shoulder
+    ..quadraticBezierTo(11, -62 + bob, 10, -50 + bob) // waist in
+    ..quadraticBezierTo(16, -34, 21 + swayX, hemY)
+    ..quadraticBezierTo(0, hemY + 4, -21 + swayX, hemY)
+    ..quadraticBezierTo(-16, -34, -10, -50 + bob)
+    ..quadraticBezierTo(-11, -62 + bob, -15, -74 + bob)
+    ..close();
+  c.drawPath(body, Paint()..color = const Color(0xFF2C2016)); // outline
+  c.drawPath(body.shift(const Offset(0, 0)), robe);
+  // light from the upper left: the right half of the cloth sits in shade
+  c.save();
+  c.clipPath(body);
+  c.drawRect(const Rect.fromLTWH(0, -90, 40, 90), robeShade);
+  c.drawRect(const Rect.fromLTWH(4, -90, 40, 90), robeShade);
+  // a fold or two, following the sway
+  final fold = Paint()
+    ..color = robeDeep.color
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = 2.2;
+  c.drawPath(
+      Path()
+        ..moveTo(-4, -48 + bob)
+        ..quadraticBezierTo(-8 + swayX * 0.4, -34, -10 + swayX, hemY + 2),
+      fold);
+  c.drawPath(
+      Path()
+        ..moveTo(5, -46 + bob)
+        ..quadraticBezierTo(8 + swayX * 0.4, -32, 11 + swayX, hemY + 3),
+      fold);
+  c.restore();
+
+  // ---- sash: a wrapped belt, with the knot and a tail
+  c.drawPath(
+      Path()
+        ..moveTo(-11, -49 + bob)
+        ..lineTo(11, -49 + bob)
+        ..lineTo(12, -42 + bob)
+        ..lineTo(-12, -42 + bob)
+        ..close(),
+      sash);
+  c.drawPath(
+      Path()
+        ..moveTo(-6, -43 + bob)
+        ..quadraticBezierTo(-10 + math.sin(t * 4) * 2, -30, -12 + math.sin(t * 4) * 3, -20 - lift),
+      Paint()
+        ..color = me.sash
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 4.5
+        ..strokeCap = StrokeCap.round);
+
+  leg(false);
+
+  // ---- arms: shoulder, elbow, hand, swinging opposite the legs
+  void arm(bool back, {bool holdTool = false}) {
+    final sw = moving
+        ? math.sin(phase + (back ? 0 : math.pi)) * 0.55
+        : (air ? (back ? -0.4 : 0.3) : 0.0);
+    final sh = Offset(back ? -13.0 : 13.0, -71 + bob);
+    final el = Offset(sh.dx + math.sin(sw) * 12, sh.dy + math.cos(sw) * 15);
+    final hand = Offset(el.dx + math.sin(sw * 0.6) * 8,
+        el.dy + math.cos(sw * 0.6) * 13);
+    final sleeveCol = back ? robeDeep.color : me.robe;
+    final skinCol = back ? _shade(me.skin, 0.18) : me.skin;
+    // the sleeve is a shaped tube from the shoulder to just above the elbow
+    final elbowTop = Offset(el.dx + (sh.dx - el.dx) * 0.18, el.dy + (sh.dy - el.dy) * 0.18);
+    c.drawPath(
+        Path()
+          ..moveTo(sh.dx - 5.2, sh.dy - 1)
+          ..lineTo(sh.dx + 5.2, sh.dy - 1)
+          ..lineTo(elbowTop.dx + 4.4, elbowTop.dy)
+          ..lineTo(elbowTop.dx - 4.4, elbowTop.dy)
+          ..close(),
+        Paint()..color = sleeveCol);
+    c.drawPath(
+        Path()
+          ..moveTo(sh.dx - 5.2, sh.dy - 1)
+          ..lineTo(sh.dx + 5.2, sh.dy - 1)
+          ..lineTo(elbowTop.dx + 4.4, elbowTop.dy)
+          ..lineTo(elbowTop.dx - 4.4, elbowTop.dy)
+          ..close(),
+        Paint()
+          ..color = _shade(sleeveCol, 0.28)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.4);
+    // bare forearm, then a hand you can see the shape of
+    c.drawPath(Path()..moveTo(elbowTop.dx, elbowTop.dy)..lineTo(hand.dx, hand.dy),
+        Paint()
+          ..color = skinCol
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 5.0
+          ..strokeCap = StrokeCap.round);
+    c.drawOval(
+        Rect.fromCenter(center: hand, width: 7.0, height: 8.0),
+        Paint()..color = skinCol);
+    if (holdTool) {
+      // the hoe sits in this hand
+      c.save();
+      c.translate(hand.dx, hand.dy);
+      c.rotate(swing > 0 ? (-1.1 + (0.34 - swing) * 3.6) : -0.32);
+      c.drawRect(Rect.fromCenter(center: const Offset(0, 20), width: 5, height: 66),
+          Paint()..color = const Color(0xFF7A5230));
+      c.save();
+      c.translate(0, -12);
+      c.rotate(-0.7);
+      c.drawRRect(
+          RRect.fromRectAndRadius(
+              Rect.fromCenter(center: const Offset(12, 0), width: 26, height: 7),
+              const Radius.circular(2)),
+          Paint()..color = const Color(0xFF9AA0AC));
+      c.restore();
+      c.restore();
+    }
+  }
+
+  arm(true);
+  arm(false, holdTool: me.carry == 0);
+
+  // ---- neck and head
+  c.drawRect(Rect.fromLTWH(-4.5, -82 + bob, 9, 9), Paint()..color = _shade(me.skin, 0.12));
+  final headC = Offset(0, -92 + bob);
+  c.drawCircle(headC, 12.6, Paint()..color = const Color(0xFF2C2016));
+  c.drawCircle(headC, 11.6, skin);
+  c.drawPath(
+      Path()
+        ..moveTo(-11.2, -94 + bob)
+        ..quadraticBezierTo(0, -104 + bob, 11.2, -94 + bob)
+        ..quadraticBezierTo(0, -99 + bob, -11.2, -94 + bob)
+        ..close(),
+      Paint()..color = _shade(me.skin, 0.18)); // brow shadow
+  // eyes with pupils
+  for (final ex in [-4.4, 4.4]) {
+    c.drawOval(Rect.fromCenter(center: Offset(ex, -93 + bob), width: 5.4, height: 6.2),
+        Paint()..color = const Color(0xFFFDF6E8));
+    c.drawCircle(Offset(ex + 0.9, -93 + bob), 1.9, ink);
+  }
+  // brows
+  for (final ex in [-4.4, 4.4]) {
+    c.drawRect(Rect.fromCenter(center: Offset(ex, -97.6 + bob), width: 5.6, height: 1.6),
+        Paint()..color = const Color(0xFF3A2A1C));
+  }
+  // nose
+  c.drawPath(
+      Path()
+        ..moveTo(2.2, -92 + bob)
+        ..lineTo(4.6, -87.6 + bob)
+        ..lineTo(1.4, -87.4 + bob)
+        ..close(),
+      Paint()..color = _shade(me.skin, 0.22));
+  // moustache with a shape, and the mouth under it
+  c.drawPath(
+      Path()
+        ..moveTo(-6.4, -85 + bob)
+        ..quadraticBezierTo(0, -82.4 + bob, 6.4, -85 + bob)
+        ..quadraticBezierTo(0, -87.6 + bob, -6.4, -85 + bob)
+        ..close(),
+      Paint()..color = const Color(0xFF2A1B12));
+  c.drawPath(
+      Path()
+        ..moveTo(-3.2, -81.4 + bob)
+        ..quadraticBezierTo(0, -79.6 + bob, 3.2, -81.4 + bob),
+      Paint()
+        ..color = const Color(0xFF6B3A2A)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6);
+
+  if (me.beard == 2) {
+    c.drawPath(
+        Path()
+          ..moveTo(-11, -86 + bob)
+          ..quadraticBezierTo(0, -62 + bob, 11, -86 + bob)
+          ..quadraticBezierTo(0, -80 + bob, -11, -86 + bob)
+          ..close(),
+        Paint()..color = me.hair);
+  }
+
+  // ---- headwear
+  if (me.head == 0) {
+    // a wrapped turban: three overlapping bands, wider than the head, with a
+    // knot at the side. This is the shape that says Saidi at a glance.
+    for (var i = 0; i < 3; i++) {
+      final dy = -99.0 - i * 4.6 + bob;
+      final wdt = 36.0 - i * 3.4;
+      c.drawOval(Rect.fromCenter(center: Offset(0, dy), width: wdt, height: 14),
+          Paint()..color = i.isEven ? me.robe : _shade(me.robe, 0.12));
+      c.drawOval(Rect.fromCenter(center: Offset(0, dy), width: wdt, height: 14),
+          Paint()
+            ..color = _shade(me.robe, 0.30)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5);
+    }
+    c.drawCircle(Offset(14, -103 + bob), 4.6, Paint()..color = me.sash);
+    c.drawCircle(Offset(14, -103 + bob), 4.6,
+        Paint()
+          ..color = _shade(me.sash, 0.3)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2);
+  } else if (me.head == 1) {
+    c.drawOval(Rect.fromCenter(center: Offset(0, -103 + bob), width: 34, height: 20),
+        Paint()..color = me.robe);
+    c.drawOval(Rect.fromCenter(center: Offset(0, -103 + bob), width: 34, height: 20),
+        Paint()
+          ..color = _shade(me.robe, 0.2)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2);
+    c.drawCircle(Offset(12, -108 + bob), 4.6, Paint()..color = me.sash);
+  } else if (me.head == 2) {
+    c.drawPath(
+        Path()
+          ..moveTo(-12.4, -94 + bob)
+          ..quadraticBezierTo(-16, -110 + bob, 0, -112 + bob)
+          ..quadraticBezierTo(16, -110 + bob, 12.4, -94 + bob)
+          ..quadraticBezierTo(15, -82 + bob, 9, -78 + bob)
+          ..lineTo(-9, -78 + bob)
+          ..quadraticBezierTo(-15, -82 + bob, -12.4, -94 + bob)
+          ..close(),
+        Paint()..color = me.sash);
+  } else if (me.head == 3) {
+    c.drawCircle(Offset(0, -102 + bob), 12, Paint()..color = me.hair);
+    c.drawCircle(Offset(-12, -100 + bob), 5.6, Paint()..color = me.hair);
+    c.drawCircle(Offset(12, -100 + bob), 5.6, Paint()..color = me.hair);
+    c.drawCircle(Offset(-12, -100 + bob), 2.8, Paint()..color = me.sash);
+    c.drawCircle(Offset(12, -100 + bob), 2.8, Paint()..color = me.sash);
+  } else if (me.head == 5) {
+    c.drawCircle(Offset(0, -100 + bob), 12.2, Paint()..color = me.hair);
+    c.drawRect(Rect.fromLTWH(-12, -104 + bob, 24, 6), Paint()..color = me.hair);
+  } else if (me.head == 6) {
+    c.drawOval(Rect.fromCenter(center: Offset(0, -104 + bob), width: 48, height: 12),
+        Paint()..color = const Color(0xFFD9B45E));
+    c.drawOval(Rect.fromCenter(center: Offset(0, -110 + bob), width: 24, height: 14),
+        Paint()..color = const Color(0xFFC39E48));
+  } else {
+    c.drawRect(Rect.fromLTWH(-11, -106 + bob, 22, 13),
+        Paint()..color = const Color(0xFFA8332B));
+    c.drawCircle(Offset(6, -114 + bob), 3.2, Paint()..color = const Color(0xFF2A2018));
+  }
+
+  c.restore();
+}
+
+// ------------------------------------------------------- old vs new, one look
+class ComparePage extends StatefulWidget {
+  const ComparePage({super.key});
+  @override
+  State<ComparePage> createState() => _ComparePageState();
+}
+
+class _ComparePageState extends State<ComparePage>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c =
+      AnimationController(vsync: this, duration: const Duration(seconds: 4))
+        ..repeat();
+  bool _font = false;
+  @override
+  void initState() {
+    super.initState();
+    _loadFont();
+  }
+
+  Future<void> _loadFont() async {
+    final loader = FontLoader('Cairo')
+      ..addFont(rootBundle.load('assets/fonts/Cairo.ttf'));
+    await loader.load();
+    if (mounted) setState(() => _font = true);
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: const Color(0xFF1C2A1A),
+        body: Directionality(
+          textDirection: TextDirection.rtl,
+          child: AnimatedBuilder(
+            animation: _c,
+            builder: (_, __) => CustomPaint(
+              size: Size.infinite,
+              painter: _ComparePainter(t: _c.value * 4, font: _font),
+            ),
+          ),
+        ),
+      );
+}
+
+class _ComparePainter extends CustomPainter {
+  _ComparePainter({required this.t, required this.font});
+  final double t;
+  final bool font;
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    final sky = Rect.fromLTWH(0, 0, w, h * 0.62);
+    canvas.drawRect(
+        sky,
+        Paint()
+          ..shader = const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFF3D85EB), Color(0xFFFFF0B8)],
+          ).createShader(sky));
+    canvas.drawRect(Rect.fromLTWH(0, h * 0.62, w, h * 0.38),
+        Paint()..color = fieldPal.soil);
+    canvas.drawRect(Rect.fromLTWH(0, h * 0.60, w, 16), Paint()..color = fieldPal.grass);
+
+    void label(String text, Offset at, double size) {
+      final tp = TextPainter(
+        text: TextSpan(
+            text: text,
+            style: TextStyle(
+                fontFamily: font ? 'Cairo' : null,
+                color: Colors.white,
+                fontSize: size,
+                fontWeight: FontWeight.w800)),
+        textDirection: TextDirection.rtl,
+      )..layout();
+      tp.paint(canvas, at - Offset(tp.width / 2, tp.height / 2));
+    }
+
+    final groundY = h * 0.62;
+    // old, left
+    drawGeidi(canvas,
+        me: cast[0], at: Offset(w * 0.24, groundY + 2), t: t, hoeTilt: -0.3, scale: h / 300);
+    label('قبل', Offset(w * 0.24, h * 0.14), 26);
+    // new, right
+    drawHeroReal(canvas,
+        me: cast[0],
+        at: Offset(w * 0.72, groundY + 2),
+        t: t,
+        vx: 40,
+        scale: h / 300);
+    label('بعد', Offset(w * 0.72, h * 0.14), 26);
+    // and the new one at the size he actually sees on a phone
+    drawHeroReal(canvas, me: cast[0], at: Offset(w * 0.5, h * 0.93), t: t, vx: 40, scale: 0.72);
+    label('في اللعبة', Offset(w * 0.5, h * 0.80), 18);
+  }
+
+  @override
+  bool shouldRepaint(covariant _ComparePainter old) => old.t != t || old.font != font;
 }
