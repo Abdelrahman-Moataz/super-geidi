@@ -703,7 +703,7 @@ class GeidiGame extends FlameGame {
       if (headHit || hoeHit) {
         opened.add(i);
         crateHit[i] = 0.5;
-        pickups.add(_Pickup(cr.dx, cr.dy - 24, -300, level.crateKind[i]));
+        pickups.add(_Pickup(cr.dx, cr.dy - 46, -320, level.crateKind[i]));
         if (headHit) vy = 40;
         _play('stomp');
       }
@@ -830,7 +830,7 @@ class GeidiGame extends FlameGame {
     if (i < 0 || i >= level.crates.length || opened.contains(i)) return;
     opened.add(i);
     crateHit[i] = 0.5;
-    pickups.add(_Pickup(level.crates[i].dx, level.crates[i].dy - 24, -300, level.crateKind[i]));
+    pickups.add(_Pickup(level.crates[i].dx, level.crates[i].dy - 46, -320, level.crateKind[i]));
   }
 
   void startLevel(int index) {
@@ -983,18 +983,54 @@ class GeidiGame extends FlameGame {
         c.drawCircle(Offset(r.center.dx, r.center.dy), 8,
             Paint()..color = const Color(0xFFFFE7A8));
       } else {
+        // broken crate: the inside is open, the rim is splintered, and the lid
+        // has been knocked off and is still falling away
+        final inside = r.deflate(5);
+        c.drawRect(inside, Paint()..color = const Color(0xFF2A190B));
+        c.drawRect(Rect.fromLTWH(inside.left, inside.bottom - 16, inside.width, 16),
+            Paint()..color = const Color(0xFF1B0F06));
+        // walls
         c.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(9)),
-            Paint()..color = const Color(0xFF6B4423));
-        c.drawRRect(RRect.fromRectAndRadius(r.deflate(5), const Radius.circular(7)),
-            Paint()..color = const Color(0xFF2E1D10));
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 8
+              ..color = const Color(0xFF8A5A2B));
+        // jagged splintered rim across the top
+        final spl = Path()..moveTo(r.left + 2, r.top + 16);
+        var sx = r.left + 2.0;
+        var up = true;
+        while (sx < r.right - 2) {
+          spl.lineTo(sx + 8, up ? r.top + 1 : r.top + 13);
+          sx += 8;
+          up = !up;
+        }
+        spl
+          ..lineTo(r.right - 2, r.top + 18)
+          ..lineTo(r.left + 2, r.top + 18)
+          ..close();
+        c.drawPath(spl, Paint()..color = const Color(0xFFB57A3C));
+        // the knocked-off lid, tilting away above the crate
+        final fly = sh > 0 ? (0.5 - sh) * 40 : 26.0;
+        c.save();
+        c.translate(r.center.dx + 26, r.top - 10 - fly);
+        c.rotate(-0.5);
+        c.drawRect(Rect.fromCenter(center: Offset.zero, width: 58, height: 10),
+            Paint()..color = const Color(0xFFC68C4A));
+        c.drawRect(Rect.fromCenter(center: const Offset(0, 3), width: 52, height: 3),
+            Paint()..color = const Color(0xFF9A6631));
+        c.restore();
+        // splinters knocked loose
+        final spill = Paint()..color = const Color(0xFFB57A3C);
+        c.drawRect(Rect.fromLTWH(r.left - 12, r.bottom + 2, 12, 4), spill);
+        c.drawRect(Rect.fromLTWH(r.right + 2, r.bottom + 6, 9, 4), spill);
         if (sh > 0) {
           c.drawCircle(
               Offset(cr.dx, cr.dy),
-              34 + (0.5 - sh) * 70,
+              30 + (0.5 - sh) * 60,
               Paint()
                 ..style = PaintingStyle.stroke
-                ..strokeWidth = 5
-                ..color = const Color(0xFFFFE7A8).withValues(alpha: sh * 2));
+                ..strokeWidth = 3
+                ..color = const Color(0xFFFFE7A8).withValues(alpha: (sh * 1.6).clamp(0.0, 1.0)));
         }
       }
     }
