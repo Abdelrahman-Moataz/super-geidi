@@ -30,3 +30,25 @@ Clean routes for a shippable set, in order of cost:
 
 The synthesised instrument sounds in assets/sfx/ are original works made here for
 this project and carry no third-party rights.
+
+## Voice character (his pick, 17 Dec)
+
+All six clips ship in the "deeper and slower" take he chose: pitch down 2 semitones by
+resampling with the duration restored (so the formants move with the voice instead of
+smearing), then 7% slower, then loudness-matched so every line sits at the same average
+level (-16 dB mean, peaks under -1.5 dB). The same chain was applied to all six so the
+character does not change between lines. No compression or distortion was added.
+
+The untouched renders of the same six lines are kept in `source/` for reference; the
+files the game loads are the processed ones with the original names.
+
+## Publishing decision (17 Dec 2026)
+
+He was told, in these terms, that these six clips are not licensed for redistribution
+inside a published game and that a public repository with a public release asset
+publishes them. He answered "ارفع بيه" (publish it with them) and chose to ship the
+build with the Egyptian voice clips included. The decision is his, taken with the
+position above in front of him, and it is recorded here so the record is honest.
+
+If the build is ever taken to a store, or published more widely than this repository,
+replace the six files with a licensed or recorded set first (see the two routes above).
