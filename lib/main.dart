@@ -18,9 +18,11 @@ class GeidiApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
         debugShowCheckedModeBanner: false,
         title: 'سوبر جعيدي',
-        home: Uri.base.queryParameters['probe'] == '1'
-            ? const ProbePage()
-            : const GamePage(),
+        home: (Uri.base.queryParameters['probe'] ?? '0') == '0'
+            ? const GamePage()
+            : ProbePage(
+                layers:
+                    int.tryParse(Uri.base.queryParameters['probe'] ?? '1') ?? 1),
       );
 }
 
@@ -71,7 +73,10 @@ class _GamePageState extends State<GamePage> {
 
   bool _selectOpen = false;
   bool _shopOpen = false;
-  bool _homeOpen = GamePage.homeEnabled;
+  // default OFF so the live site always lands on something playable; the front
+  // door is reachable at ?home=1 while its pointer problem is being fixed
+  bool _homeOpen =
+      GamePage.homeEnabled && Uri.base.queryParameters['home'] == '1';
 
   @override
   Widget build(BuildContext context) {
@@ -226,19 +231,19 @@ class _GamePageState extends State<GamePage> {
                               children: [
                                 Expanded(
                                   flex: 2,
-                                  child: _homeButton('ابدأ اللعبة',
+                                  child: geidiButton('ابدأ اللعبة',
                                       primary: true, compact: true, onTap: _startGame),
                                 ),
                                 const SizedBox(width: 10),
                                 Expanded(
-                                  child: _homeButton('الدكان', compact: true, onTap: () {
+                                  child: geidiButton('الدكان', compact: true, onTap: () {
                                     game.stopAllAudio();
                                     setState(() => _shopOpen = true);
                                   }),
                                 ),
                                 const SizedBox(width: 10),
                                 Expanded(
-                                  child: _homeButton('المراحل', compact: true, onTap: () {
+                                  child: geidiButton('المراحل', compact: true, onTap: () {
                                     game.stopAllAudio();
                                     setState(() => _selectOpen = true);
                                   }),
@@ -248,19 +253,19 @@ class _GamePageState extends State<GamePage> {
                           : Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                _homeButton('ابدأ اللعبة', primary: true, onTap: _startGame),
+                                geidiButton('ابدأ اللعبة', primary: true, onTap: _startGame),
                                 const SizedBox(height: 10),
                                 Row(
                                   children: [
                                     Expanded(
-                                      child: _homeButton('الدكان', onTap: () {
+                                      child: geidiButton('الدكان', onTap: () {
                                         game.stopAllAudio();
                                         setState(() => _shopOpen = true);
                                       }),
                                     ),
                                     const SizedBox(width: 10),
                                     Expanded(
-                                      child: _homeButton('المراحل', onTap: () {
+                                      child: geidiButton('المراحل', onTap: () {
                                         game.stopAllAudio();
                                         setState(() => _selectOpen = true);
                                       }),
@@ -276,34 +281,6 @@ class _GamePageState extends State<GamePage> {
             );
           }),
         ),
-      );
-
-  Widget _homeButton(String label,
-          {bool primary = false, bool compact = false, required VoidCallback onTap}) =>
-      ElevatedButton(
-        onPressed: onTap,
-        style: ElevatedButton.styleFrom(
-          backgroundColor:
-              primary ? const Color(0xFF2F6B34) : const Color(0xE61A1712),
-          foregroundColor:
-              primary ? const Color(0xFFF4FFE9) : const Color(0xFFFFF3D2),
-          elevation: 0,
-          minimumSize: Size(0, compact ? 50 : (primary ? 62 : 50)),
-          padding: EdgeInsets.zero,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(primary ? 20 : 16),
-            side: BorderSide(
-                color: primary
-                    ? const Color(0xFF6DB473)
-                    : const Color(0xFF3A3227),
-                width: primary ? 2 : 1),
-          ),
-        ),
-        child: Text(label,
-            style: TextStyle(
-                fontFamily: 'Cairo',
-                fontSize: compact ? 19 : (primary ? 24 : 18),
-                fontWeight: FontWeight.w800)),
       );
 
   Widget _roundButton(String label, VoidCallback onTap) => ElevatedButton(
@@ -628,6 +605,7 @@ void drawGeidi(
     c.save();
     c.translate(at.dx, at.dy);
     if (scale != 1) c.scale(scale);
+    if (me.hScale != 1 || me.wScale != 1) c.scale(me.wScale, me.hScale);
     if (!facingRight) c.scale(-1, 1);
     c.rotate(lean);
     c.translate(0, moving ? math.sin(phase * 2) * 1.8 : 0.0);
@@ -660,7 +638,7 @@ void drawGeidi(
     // galabeya: a flared cloth whose hem swings, trails behind him and lifts
     // off the ground when he jumps
     Path robePath(double g) {
-      final hem = -11.0 - hemLift + g;
+      final hem = (me.longDress ? -11.0 : -26.0) - hemLift + g;
       final trail = moving ? -7.5 * spd : 0.0;
       final s1 = sway + trail;
       return Path()
@@ -736,21 +714,170 @@ void drawGeidi(
     }
     c.drawRect(Rect.fromCenter(center: Offset(0, -62 + bob), width: 15, height: 3.2), ink);
 
-    // taqibi cap and its band
-    c.drawCircle(Offset(0, -81 + bob), 14, edge);
-    c.drawCircle(Offset(0, -81 + bob), 12.5, robe);
-    c.drawRect(Rect.fromCenter(center: Offset(0, -88 + bob), width: 15, height: 6), robeDeep);
+    // headwear: the fastest read at phone size, so it changes with the person
+    if (me.head == 0) {
+      c.drawCircle(Offset(0, -81 + bob), 14, edge);
+      c.drawCircle(Offset(0, -81 + bob), 12.5, robe);
+      c.drawRect(Rect.fromCenter(center: Offset(0, -88 + bob), width: 15, height: 6), robeDeep);
+    } else if (me.head == 1) {
+      // turban: a wide wrap with a knot on the side
+      c.drawOval(Rect.fromCenter(center: Offset(0, -85 + bob), width: 40, height: 24), edge);
+      c.drawOval(Rect.fromCenter(center: Offset(0, -85 + bob), width: 36, height: 20), robe);
+      c.drawPath(
+          Path()
+            ..moveTo(-16, -88 + bob)
+            ..quadraticBezierTo(0, -78 + bob, 16, -88 + bob),
+          Paint()
+            ..color = robeDeep.color
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3);
+      c.drawCircle(Offset(15, -92 + bob), 5.5, Paint()..color = me.sash);
+    } else if (me.head == 2) {
+      // headscarf: covers the hair and falls to the shoulders
+      c.drawPath(
+          Path()
+            ..moveTo(-15, -70 + bob)
+            ..quadraticBezierTo(-20, -93 + bob, 0, -96 + bob)
+            ..quadraticBezierTo(20, -93 + bob, 15, -70 + bob)
+            ..quadraticBezierTo(21, -52 + bob, 13, -44 + bob)
+            ..lineTo(-13, -44 + bob)
+            ..quadraticBezierTo(-21, -52 + bob, -15, -70 + bob)
+            ..close(),
+          Paint()..color = me.sash);
+      c.drawCircle(Offset(0, -68 + bob), 12.4, skin);
+      if (!blink) {
+        c.drawCircle(Offset(-4.2, -70 + bob), 2.3, ink);
+        c.drawCircle(Offset(4.2, -70 + bob), 2.3, ink);
+      }
+    } else if (me.head == 3) {
+      // child: hair with two bunches
+      c.drawCircle(Offset(0, -82 + bob), 14, Paint()..color = me.hair);
+      c.drawCircle(Offset(-14, -80 + bob), 6.5, Paint()..color = me.hair);
+      c.drawCircle(Offset(14, -80 + bob), 6.5, Paint()..color = me.hair);
+      c.drawCircle(Offset(-14, -80 + bob), 3.2, Paint()..color = me.sash);
+      c.drawCircle(Offset(14, -80 + bob), 3.2, Paint()..color = me.sash);
+    } else {
+      // tarboosh: a short red cap with a tassel
+      c.drawRect(Rect.fromCenter(center: Offset(0, -88 + bob), width: 24, height: 15),
+          Paint()..color = const Color(0xFFA8332B));
+      c.drawRect(Rect.fromCenter(center: Offset(0, -95 + bob), width: 26, height: 4),
+          Paint()..color = const Color(0xFF7E2620));
+      c.drawCircle(Offset(7, -100 + bob), 3.4, Paint()..color = const Color(0xFF2A2018));
+    }
 
-    // hoe
+    // beard: the second-fastest read for age
+    if (me.beard == 2) {
+      c.drawPath(
+          Path()
+            ..moveTo(-11.5, -65 + bob)
+            ..quadraticBezierTo(0, -34 + bob, 11.5, -65 + bob)
+            ..quadraticBezierTo(0, -56 + bob, -11.5, -65 + bob)
+            ..close(),
+          Paint()..color = me.hair);
+    }
+
+    // what they carry: half the silhouette
     c.save();
-    c.translate(13, -46);
-    c.rotate(swing > 0 ? (-0.9 + (0.34 - swing) * 4.2) : hoeTilt);
-    c.drawRect(Rect.fromCenter(center: const Offset(0, 17), width: 7, height: 60), edge);
-    c.drawRect(Rect.fromCenter(center: const Offset(0, 17), width: 5, height: 58),
-        Paint()..color = const Color(0xFF9E6B38));
-    c.drawRect(Rect.fromCenter(center: const Offset(6, -11), width: 21, height: 10), edge);
-    c.drawRect(Rect.fromCenter(center: const Offset(6, -11), width: 19, height: 8),
-        Paint()..color = const Color(0xFFB8BCC7));
+    if (me.carry == 0) {
+      c.translate(13, -46);
+      c.rotate(swing > 0 ? (-0.9 + (0.34 - swing) * 4.2) : hoeTilt);
+      c.drawRect(Rect.fromCenter(center: const Offset(0, 17), width: 7, height: 60), edge);
+      c.drawRect(Rect.fromCenter(center: const Offset(0, 17), width: 5, height: 58),
+          Paint()..color = const Color(0xFF9E6B38));
+      c.drawRect(Rect.fromCenter(center: const Offset(6, -11), width: 21, height: 10), edge);
+      c.drawRect(Rect.fromCenter(center: const Offset(6, -11), width: 19, height: 8),
+          Paint()..color = const Color(0xFFB8BCC7));
+    } else if (me.carry == 1 || me.carry == 6) {
+      // a long stick / cane, planted on the ground beside him
+      final wood = Paint()..color = const Color(0xFF7A5230);
+      c.translate(me.carry == 6 ? 19 : 21, -34);
+      c.rotate(0.08);
+      c.drawRect(Rect.fromCenter(center: const Offset(0, 34), width: 6, height: 76), edge);
+      c.drawRect(Rect.fromCenter(center: const Offset(0, 34), width: 4, height: 74), wood);
+      c.drawPath(
+          Path()
+            ..moveTo(0, -4)
+            ..quadraticBezierTo(-12, -8, -12, -19),
+          Paint()
+            ..color = wood.color
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 5
+            ..strokeCap = StrokeCap.round);
+    } else if (me.carry == 2) {
+      // a bucket in the low hand
+      c.translate(20, -24);
+      c.drawPath(
+          Path()
+            ..moveTo(-9, 0)
+            ..lineTo(9, 0)
+            ..lineTo(6, 18)
+            ..lineTo(-6, 18)
+            ..close(),
+          Paint()..color = const Color(0xFF8FA6B4));
+      c.drawPath(
+          Path()
+            ..moveTo(-8, -1)
+            ..quadraticBezierTo(0, -15, 8, -1),
+          Paint()
+            ..color = const Color(0xFF6E8391)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.4);
+    } else if (me.carry == 3) {
+      // a basket balanced on the head
+      c.translate(0, -99);
+      c.drawPath(
+          Path()
+            ..moveTo(-21, 0)
+            ..lineTo(21, 0)
+            ..lineTo(15, 14)
+            ..lineTo(-15, 14)
+            ..close(),
+          Paint()..color = const Color(0xFFC9A46B));
+      c.drawRect(Rect.fromCenter(center: const Offset(0, 0), width: 44, height: 4),
+          Paint()..color = const Color(0xFF8A6A3C));
+      for (var i = -1; i <= 1; i++) {
+        c.drawCircle(Offset(i * 11.0, -5), 5.5, Paint()..color = const Color(0xFF4E9B3E));
+      }
+    } else if (me.carry == 4) {
+      // a melon hugged in both arms
+      c.translate(2, -40);
+      c.drawOval(Rect.fromCenter(center: Offset.zero, width: 42, height: 36),
+          Paint()..color = const Color(0xFF3F8B3A));
+      for (var i = -1; i <= 1; i++) {
+        c.drawPath(
+            Path()
+              ..moveTo(i * 9.0, -16)
+              ..quadraticBezierTo(i * 13.0, 0, i * 9.0, 16),
+            Paint()
+              ..color = const Color(0xFF2A5F28)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 2.4);
+      }
+    } else {
+      // a slingshot in the raised hand
+      c.translate(17, -56);
+      c.drawPath(
+          Path()
+            ..moveTo(0, 15)
+            ..lineTo(0, 2)
+            ..moveTo(0, 2)
+            ..lineTo(-7, -10)
+            ..moveTo(0, 2)
+            ..lineTo(7, -10),
+          Paint()
+            ..color = const Color(0xFF7A5230)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 4.5
+            ..strokeCap = StrokeCap.round);
+      c.drawPath(
+          Path()
+            ..moveTo(-7, -10)
+            ..quadraticBezierTo(0, -2, 7, -10),
+          Paint()
+            ..color = const Color(0xFF9A3B2E)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.2);
+    }
     c.restore();
 
     c.restore();
@@ -868,19 +995,79 @@ class CharSpec {
   final Color robe, sash, skin;
   final double speedMul, reachMul;
   final int hearts;
+  // silhouette: height, build, headwear and what they carry are what make two
+  // people readable apart at the size they are drawn on a phone
+  final double hScale, wScale;
+  final int head; // 0 taqibi, 1 turban, 2 scarf, 3 child hair, 4 tarboosh
+  final int carry; // 0 hoe, 1 stick, 2 bucket, 3 head basket, 4 melon, 5 sling, 6 cane
+  final int beard; // 0 none, 1 moustache, 2 full beard
+  final bool longDress;
+  final Color hair;
+  // ability: every one of these is a lever on a system the game already has,
+  // so it is felt in the first seconds of a level and cannot rot
+  final String ab; // the word the HUD shows
+  final double magnetMul; // how far قش is pulled in
+  final double streakMul; // how long the pickup chain stays alive
+  final double jumpMul;
+  final double wadeMul; // how long he is slow climbing out of a canal
+  final bool crateTouch; // breaks crates by walking into them
+  final int startPower; // -1 none, else a power-up he starts the level with
   const CharSpec(this.name, this.trait, this.price, this.robe, this.sash,
-      this.skin, this.speedMul, this.reachMul, this.hearts);
+      this.skin, this.speedMul, this.reachMul, this.hearts,
+      {this.hScale = 1.0,
+      this.wScale = 1.0,
+      this.head = 0,
+      this.carry = 0,
+      this.beard = 1,
+      this.longDress = true,
+      this.hair = const Color(0xFF2A1B12),
+      this.ab = 'متوازن',
+      this.magnetMul = 1.0,
+      this.streakMul = 1.0,
+      this.jumpMul = 1.0,
+      this.wadeMul = 1.0,
+      this.crateTouch = false,
+      this.startPower = -1});
 }
 
+// prices climb 15, 25, 40, 50, 60, 70, 80, 90, 110 so the first two are one
+// short session away and the top of the ladder is a long save
 const List<CharSpec> cast = [
-  CharSpec('جعيدي', 'اللي معاك من الأول', 0, Color(0xFFFDF7EB), Color(0xFFE63D33),
-      Color(0xFFD99E6B), 1.0, 1.0, 3),
+  CharSpec('جعيدي', 'من غير عيوب ومن غير ميزة', 0, Color(0xFFFDF7EB),
+      Color(0xFFE63D33), Color(0xFFD99E6B), 1.0, 1.0, 3, ab: 'متوازن'),
   CharSpec('حمدي الشاطر', 'بيجري أسرع من جعيدي', 15, Color(0xFFDCE9F7),
-      Color(0xFF2C6FD1), Color(0xFFD99E6B), 1.18, 1.0, 3),
-  CharSpec('عم صابر', 'قلبه زيادة، بس أبطأ شوية', 40, Color(0xFFEFE6CF),
-      Color(0xFF3C7A46), Color(0xFFC98B57), 0.9, 1.0, 4),
+      Color(0xFF2C6FD1), Color(0xFFD99E6B), 1.18, 1.0, 3,
+      hScale: 1.03, wScale: 0.93, ab: 'سرعة'),
+  CharSpec('عم صابر', 'قلبه زيادة، وبيطلع من الترعة على طول', 40, Color(0xFFEFE6CF),
+      Color(0xFF3C7A46), Color(0xFFC98B57), 0.9, 1.0, 4,
+      hScale: 0.88, wScale: 1.08, head: 1, carry: 1, beard: 2,
+      hair: Color(0xFFF2EDE4), ab: 'عصاية', wadeMul: 0.3),
   CharSpec('ست أمينة', 'شوطتها أطول، بتوصل أبعد', 80, Color(0xFFF6E7D8),
-      Color(0xFFB3508C), Color(0xFFD99E6B), 1.0, 1.4, 3),
+      Color(0xFFB3508C), Color(0xFFD99E6B), 1.0, 1.4, 3,
+      wScale: 0.96, head: 2, beard: 0, ab: 'مدى'),
+  CharSpec('نور', 'بتشد القش من بعيد، بس قلبها ضعيف', 130, Color(0xFFF8DDE8),
+      Color(0xFFC64B7D), Color(0xFFE0AC7C), 1.26, 0.95, 2,
+      hScale: 0.66, wScale: 0.86, head: 3, carry: 2, beard: 0,
+      longDress: false, hair: Color(0xFF3A2418), ab: 'مغناطيس', magnetMul: 2.1),
+  CharSpec('رجب الطويل', 'طول إيده، بيوصل من بعيد خالص', 190, Color(0xFFE7E1CF),
+      Color(0xFF2F5F8F), Color(0xFFB87F4F), 0.95, 1.5, 3,
+      hScale: 1.16, wScale: 0.82, head: 1, carry: 1, beard: 1, ab: 'مدى'),
+  CharSpec('الست فاطمة', 'السلسلة بتفضل شغالة معاها أطول', 260,
+      Color(0xFFEFE3D0), Color(0xFF9B4A2F), Color(0xFFD99E6B), 0.86, 1.1, 4,
+      hScale: 1.06, head: 2, carry: 3, beard: 0, ab: 'سلسلة',
+      streakMul: 2.0),
+  CharSpec('حسن البطيخ', 'بيكسر الصناديق بجسمه من غير شطبة', 340,
+      Color(0xFFDCEBD6), Color(0xFF2F6B34), Color(0xFFB87F4F), 0.82, 1.0, 5,
+      hScale: 0.97, wScale: 1.28, carry: 4, beard: 1, ab: 'صندوق',
+      crateTouch: true),
+  CharSpec('توحه', 'أسرع واحد وبينط عالي، وقلبه صغير', 430, Color(0xFFF3E2C4),
+      Color(0xFFD0762B), Color(0xFFE0AC7C), 1.3, 0.9, 2,
+      hScale: 0.72, wScale: 0.9, head: 3, carry: 5, beard: 0,
+      longDress: false, hair: Color(0xFF2A1B12), ab: 'قفزة', jumpMul: 1.16),
+  CharSpec('العمدة', 'بيبدأ المرحلة بقوة، وبيمشي بشويش', 540, Color(0xFFEFE6D2),
+      Color(0xFF5B3A7E), Color(0xFFC98B57), 0.85, 1.2, 5,
+      hScale: 1.04, wScale: 1.2, head: 4, carry: 6, beard: 2,
+      hair: Color(0xFFB9B0A2), ab: 'بداية قوية', startPower: 1),
 ];
 
 class _Pickup {
@@ -946,6 +1133,7 @@ class GeidiGame extends FlameGame {
   double powerT = 0;
   double camX = 0;
   bool finished = false;
+  double abPulse = 0; // the HUD ability chip flashes when the ability fires
   String banner = '';
   double bannerT = 0;
 
@@ -977,9 +1165,15 @@ class GeidiGame extends FlameGame {
   // its own gap, effects ducked while the voice talks, and a clean stop when a
   // screen opens or a level restarts.
   final Map<String, double> _lastAt = {};
-  final List<double> _live = [];
+  // one player per sound, loaded once and reused: a new trigger seeks it back to
+  // the top instead of building a new source, and while a clip is still
+  // sounding a second trigger is dropped rather than restarted. A run of قش is
+  // then one coin sound, not six restarts fighting each other.
+  final Map<String, double> _busyUntil = {};
+  final Set<String> _loaded = {};
   double _voiceBusy = 0;
   String _voiceNow = '';
+  static const Set<String> _restartOk = {'win', 'hurt'};
 
   static const Map<String, double> _clipLen = {
     'jump': 0.79, 'hoe': 0.31, 'straw': 1.00, 'stomp': 0.23, 'hurt': 0.86, 'win': 2.19,
@@ -1017,7 +1211,7 @@ class GeidiGame extends FlameGame {
   void stopAllAudio() {
     _voiceBusy = 0;
     _voiceNow = '';
-    _live.clear();
+    _busyUntil.clear();
     _lastAt.clear();
     for (final p in _sfx.values) {
       try {
@@ -1032,15 +1226,32 @@ class GeidiGame extends FlameGame {
     if (p == null) return;
     final gap = _gap[name] ?? 0.08;
     if (t - (_lastAt[name] ?? -99) < gap) return; // same sound retriggered too soon
-    _live.removeWhere((e) => e <= t);
-    if (_live.length >= 4) return; // too many one-shots already in the air
+    final len = _clipLen[name] ?? 0.5;
+    // still sounding and not a "you did something" cue: drop it, do not restart
+    if (!_restartOk.contains(name) && t < (_busyUntil[name] ?? -99)) return;
+    // at most two one-shots in the air at once
+    var live = 0;
+    for (final v in _busyUntil.values) {
+      if (v > t) live++;
+    }
+    if (live >= 2) return;
     _lastAt[name] = t;
-    _live.add(t + (_clipLen[name] ?? 0.5));
+    _busyUntil[name] = t + len;
     final ducked = _voiceBusy > t ? volume * 0.45 : volume;
     try {
-      await p.stop();
-      await p.play(AssetSource('sfx/$name.ogg'), volume: ducked);
-    } catch (_) {}
+      if (!_loaded.contains(name)) {
+        await p.play(AssetSource('sfx/$name.ogg'), volume: ducked);
+        _loaded.add(name);
+      } else {
+        await p.stop();
+        await p.setVolume(ducked);
+        await p.resume(); // same element rewound: no new decoder mid-run
+      }
+    } catch (_) {
+      try {
+        await p.play(AssetSource('sfx/$name.ogg'), volume: ducked);
+      } catch (_) {}
+    }
   }
 
   Future<void> _say(String name) async {
@@ -1059,9 +1270,19 @@ class GeidiGame extends FlameGame {
     _voiceNow = name;
     _voiceBusy = t + (_clipLen[name] ?? 1.0);
     try {
-      await p.stop();
-      await p.play(AssetSource('voice/$name.ogg'), volume: 1.0);
-    } catch (_) {}
+      if (!_loaded.contains(name)) {
+        await p.play(AssetSource('voice/$name.ogg'), volume: 1.0);
+        _loaded.add(name);
+      } else {
+        await p.stop();
+        await p.setVolume(1.0);
+        await p.resume();
+      }
+    } catch (_) {
+      try {
+        await p.play(AssetSource('voice/$name.ogg'), volume: 1.0);
+      } catch (_) {}
+    }
   }
 
   // ------------------------------------------------------------ feel
@@ -1216,6 +1437,7 @@ class GeidiGame extends FlameGame {
     if (splashCd > 0) splashCd -= dt;
     if (wadeT > 0) wadeT -= dt;
     if (streakPop > 0) streakPop -= dt;
+    if (abPulse > 0) abPulse -= dt;
     if (streakT > 0) {
       streakT -= dt;
       if (streakT <= 0) streak = 0;
@@ -1249,7 +1471,7 @@ class GeidiGame extends FlameGame {
     if (onGround) coyote = 0.1; else if (coyote > 0) coyote -= dt;
     if (jumpHeld && !prevJump) jumpBuf = 0.12; else if (jumpBuf > 0) jumpBuf -= dt;
     if (jumpBuf > 0 && coyote > 0) {
-      vy = cane ? -960 : -780;
+      vy = (cane ? -960 : -780) * me.jumpMul;
       onGround = false;
       coyote = 0;
       jumpBuf = 0;
@@ -1321,7 +1543,7 @@ class GeidiGame extends FlameGame {
       if (gaps.isNotEmpty) {
         final g = gaps.first;
         hx = (hx - g[0]).abs() <= (hx - g[1]).abs() ? g[0] - 34 : g[1] + 34;
-        wadeT = 1.2;
+        wadeT = 1.2 * me.wadeMul;
         _splash(hx, groundY + 30, 10, 0.8);
         _play('stomp', 0.3);
       } else {
@@ -1335,10 +1557,11 @@ class GeidiGame extends FlameGame {
     // coins
     for (var i = 0; i < level.coins.length; i++) {
       if (eaten.contains(i)) continue;
-      if ((level.coins[i] - Offset(hx, hy - 34)).distance < (magnet ? 150 : 46)) {
+      if ((level.coins[i] - Offset(hx, hy - 34)).distance <
+            (magnet ? 150 : 46) * me.magnetMul) {
         eaten.add(i);
         streak++;
-        streakT = 2.0;
+        streakT = 2.0 * me.streakMul;
         streakPop = 0.3;
         straw += streak >= 6 ? 3 : (streak >= 3 ? 2 : 1);
         _sparkle(level.coins[i]);
@@ -1357,7 +1580,11 @@ class GeidiGame extends FlameGame {
       final hoeHit = swing > 0.16 &&
           dx < (beans ? 118 : 82) * me.reachMul &&
           (hy - 34 - cr.dy).abs() < (beans ? 150 : 132);
-      if (headHit || hoeHit) {
+      final bodyHit = me.crateTouch &&
+          dx < 44 * me.wScale &&
+          (hy - 34 - cr.dy).abs() < 140;
+      if (headHit || hoeHit || bodyHit) {
+        if (bodyHit) abPulse = 0.45;
         opened.add(i);
         crateHit[i] = 0.5;
         _splinters(cr.dx, cr.dy, facingRight ? 1.0 : -1.0);
@@ -1536,14 +1763,15 @@ class GeidiGame extends FlameGame {
     opened.clear();
     crateHit.clear();
     pickups.clear();
-    powerKind = -1;
-    powerT = 0;
+    powerKind = me.startPower;
+    powerT = me.startPower >= 0 ? 9 : 0;
     camX = 0;
     finished = false;
     banner = '';
     bannerT = 0;
     t = 0;
     invuln = 0;
+    abPulse = 0;
   }
 
   void nextLevel() {
@@ -1555,13 +1783,14 @@ class GeidiGame extends FlameGame {
     opened.clear();
     crateHit.clear();
     pickups.clear();
-    powerKind = -1;
-    powerT = 0;
+    powerKind = me.startPower;
+    powerT = me.startPower >= 0 ? 9 : 0;
     hx = 120;
     hy = groundY;
     vy = 0;
     finished = false;
     banner = '';
+    abPulse = 0;
   }
 
   // ------------------------------------------------------------ render
@@ -2036,6 +2265,22 @@ class GeidiGame extends FlameGame {
     c.drawRRect(pill, Paint()..color = const Color(0xCC1E1B16));
     _text(c, 'قش $straw', Offset(sz.width - pillW / 2 - 16, 18), 22, Colors.white,
         align: TextAlign.center, weight: FontWeight.w700, maxWidth: pillW);
+    // ability chip: the word for what this character does differently, right
+    // under the straw pill, and it flashes when the ability actually fires
+    {
+      final label = me.ab;
+      final w = math.min(sz.width * 0.34, 22.0 + 11.0 * label.length);
+      final pop = 1.0 + abPulse * 0.6;
+      final chip = RRect.fromRectAndRadius(
+          Rect.fromLTWH(sz.width - w - 16, 60 - (pop - 1) * 8, w, 26),
+          const Radius.circular(9));
+      c.drawRRect(chip,
+          Paint()..color = abPulse > 0 ? const Color(0xE6B8862A) : const Color(0xCC1E1B16));
+      _text(c, label, Offset(sz.width - w / 2 - 16, 62 - (pop - 1) * 8), 14,
+          abPulse > 0 ? Colors.white : const Color(0xFFFFE7A8),
+          align: TextAlign.center, weight: FontWeight.w700, maxWidth: w);
+    }
+
     // straw streak: a gold x2 / x3 chip while he is picking straw up in a row
     if (streak >= 3) {
       final mul = streak >= 6 ? 3 : 2;
@@ -2342,57 +2587,110 @@ class _HomePainter extends CustomPainter {
       old.t != t || old.spec != spec || old.groundY != groundY;
 }
 
+Widget geidiButton(String label,
+          {bool primary = false, bool compact = false, required VoidCallback onTap}) =>
+      ElevatedButton(
+        onPressed: onTap,
+        style: ElevatedButton.styleFrom(
+          backgroundColor:
+              primary ? const Color(0xFF2F6B34) : const Color(0xE61A1712),
+          foregroundColor:
+              primary ? const Color(0xFFF4FFE9) : const Color(0xFFFFF3D2),
+          elevation: 0,
+          minimumSize: Size(0, compact ? 50 : (primary ? 62 : 50)),
+          padding: EdgeInsets.zero,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(primary ? 20 : 16),
+            side: BorderSide(
+                color: primary
+                    ? const Color(0xFF6DB473)
+                    : const Color(0xFF3A3227),
+                width: primary ? 2 : 1),
+          ),
+        ),
+        child: Text(label,
+            style: TextStyle(
+                fontFamily: 'Cairo',
+                fontSize: compact ? 19 : (primary ? 24 : 18),
+                fontWeight: FontWeight.w800)),
+      );
+
 // ------------------------------------------------------------ pointer probe
-// A bare screen with two buttons: A is a plain ElevatedButton, B is built the
-// same way the front door's buttons are. Reached with ?probe=1, so one deploy
-// can answer "does any widget button work here" and "does ours work".
+// ?probe=N renders one real front-door button inside N of the front door's
+// wrappers, so a single deploy can say which layer swallows the tap.
+//   1  Scaffold + Center + Column, nothing else
+//   2  + a Stack with a full-screen Positioned layer behind
+//   3  + Directionality + LayoutBuilder
+//   4  + the full-screen CustomPaint (static)
+//   5  + the repeating animation driving it
 class ProbePage extends StatefulWidget {
-  const ProbePage({super.key});
+  const ProbePage({super.key, required this.layers});
+  final int layers;
   @override
   State<ProbePage> createState() => _ProbePageState();
 }
 
-class _ProbePageState extends State<ProbePage> {
-  String _msg = 'nothing tapped';
+class _ProbePageState extends State<ProbePage>
+    with SingleTickerProviderStateMixin {
+  int _taps = 0;
+  late final AnimationController _c =
+      AnimationController(vsync: this, duration: const Duration(seconds: 10))
+        ..repeat();
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
-    final ok = _msg != 'nothing tapped';
-    return Scaffold(
-      backgroundColor: ok ? const Color(0xFF1E6B2A) : const Color(0xFF101418),
-      body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Text(_msg,
-                style: const TextStyle(
-                    color: Colors.white, fontSize: 34, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 36),
-            ElevatedButton(
-              onPressed: () => setState(() => _msg = 'A OK'),
-              child: const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 40, vertical: 20),
-                child: Text('A', style: TextStyle(fontSize: 30)),
-              ),
-            ),
-            const SizedBox(height: 36),
-            Material(
-              color: const Color(0xFF2F6B34),
-              borderRadius: BorderRadius.circular(20),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(20),
-                onTap: () => setState(() => _msg = 'B OK'),
-                child: Container(
-                  height: 62,
-                  width: 220,
-                  alignment: Alignment.center,
-                  child: const Text('B',
-                      style: TextStyle(fontSize: 30, color: Color(0xFFF4FFE9))),
-                ),
-              ),
-            ),
-          ],
-        ),
+    final n = widget.layers;
+    Widget content = Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text('probe $n taps $_taps',
+              style: const TextStyle(
+                  color: Colors.white, fontSize: 28, fontWeight: FontWeight.w700)),
+          const SizedBox(height: 24),
+          geidiButton('ابدأ اللعبة',
+              primary: true, onTap: () => setState(() => _taps++)),
+        ],
       ),
     );
+
+    if (n >= 4) {
+      final art = _HomePainter(t: 0, spec: cast[0], groundY: 620);
+      content = Stack(
+        children: [
+          Positioned.fill(
+            child: n >= 5
+                ? AnimatedBuilder(
+                    animation: _c,
+                    builder: (_, __) => CustomPaint(
+                        painter: _HomePainter(
+                            t: _c.value * 10, spec: cast[0], groundY: 620)),
+                  )
+                : CustomPaint(painter: art),
+          ),
+          Positioned.fill(child: content),
+        ],
+      );
+    }
+    if (n >= 3) {
+      content = Directionality(
+        textDirection: TextDirection.rtl,
+        child: LayoutBuilder(builder: (ctx, box) => content),
+      );
+    }
+    if (n >= 2) {
+      content = Stack(
+        children: [
+          Positioned.fill(child: Container(color: const Color(0xFF101418))),
+          Positioned.fill(child: content),
+        ],
+      );
+    }
+    return Scaffold(backgroundColor: const Color(0xFF101418), body: content);
   }
 }
