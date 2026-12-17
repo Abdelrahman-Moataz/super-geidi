@@ -44,4 +44,20 @@ cat > build/web/manifest.webmanifest <<'JSON'
   ]
 }
 JSON
+python3 - <<'PY2'
+import hashlib, os, re
+os.chdir('build/web')
+h = hashlib.sha256(open('index.pck','rb').read()).hexdigest()[:10]
+for ext in ('pck','wasm'):
+    src = f'index.{ext}'
+    dst = f'index-{h}.{ext}'
+    if os.path.exists(src):
+        os.replace(src, dst)
+s = open('index.html', encoding='utf-8').read()
+s = re.sub(r'"executable":"index"', f'"executable":"index-{h}"', s)
+s = re.sub(r'"fileSizes":\{[^}]*\}', '"fileSizes":{"index-%s.pck":%d,"index-%s.wasm":%d}' % (
+    h, os.path.getsize(f'index-{h}.pck'), h, os.path.getsize(f'index-{h}.wasm')), s)
+open('index.html','w',encoding='utf-8').write(s)
+print('versioned pack:', h)
+PY2
 echo "web build staged in build/web"

@@ -51,9 +51,15 @@ func setup() -> void:
     add_child(root)
 
     var shade := ColorRect.new()
-    shade.color = Color(0.06, 0.05, 0.04, 0.35)
+    shade.color = Color(0.06, 0.05, 0.04, 0.52)
     shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     root.add_child(shade)
+
+    var plate := PanelContainer.new()
+    plate.add_theme_stylebox_override("panel", _flat(Color(0.06, 0.05, 0.04, 0.55), 30))
+    plate.position = Vector2(290, 60)
+    plate.size = Vector2(700, 250)
+    root.add_child(plate)
 
     var title := Label.new()
     title.text = "سوبر جعيدي"
@@ -128,4 +134,4 @@ func refresh() -> void:
     equipped_label.text = "لابس: %s" % str(ch["name"])
     var li := clampi(int(Save.level), 0, Levels.TOTAL - 1)
     var d := Levels.build(li)
-    sub_level.text = "%s   |   مرحلة %d" % [str(d["name"]), li + 1]
+    sub_level.text = str(d["name"])
