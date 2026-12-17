@@ -63,6 +63,10 @@ flutter:
     - assets/fonts/
     - assets/sfx/
     - assets/voice/
+  fonts:
+    - family: Cairo
+      fonts:
+        - asset: assets/fonts/Cairo.ttf
 
   # To add assets to your application, add an assets section, like this:
   # assets:
