@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'haptics_stub.dart' if (dart.library.js_interop) 'haptics_web.dart' as haptics;
+
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
@@ -52,6 +54,8 @@ class _GamePageState extends State<GamePage> {
   }
 
   void _move(PointerMoveEvent e) {
+    // a mouse hovering over the controls is not a thumb on them
+    if (e.buttons == 0) return;
     _pointers[e.pointer] = e.localPosition;
     game.onPointer(_pointers.values.toList(), false);
   }
@@ -527,6 +531,15 @@ class _Pickup {
 }
 
 // ---------------------------------------------------------------- game
+class _Spark {
+  double x, y, vx, vy, life, size;
+  final double maxLife;
+  final int kind; // 0 dust dot, 1 splinter, 2 water drop
+  final Color color;
+  _Spark(this.x, this.y, this.vx, this.vy, this.life, this.size, this.kind, this.color)
+      : maxLife = life;
+}
+
 class GeidiGame extends FlameGame {
   late Level level;
   int levelIndex = 0;
@@ -576,6 +589,16 @@ class GeidiGame extends FlameGame {
   String banner = '';
   double bannerT = 0;
 
+  // feel: particles, screen nudge, straw streak, crate shake, shout pacing
+  final List<_Spark> sparks = [];
+  double shake = 0, shakeAmp = 0;
+  int streak = 0;
+  double streakT = 0, streakPop = 0;
+  double shoutCd = 0, splashCd = 0;
+  final Map<int, double> insOff = {};
+  final Map<int, double> insFlee = {};
+  final Map<int, double> insDir = {};
+
   bool _autoWalk = false;
   bool paused = false;
   final Map<String, AudioPlayer> _sfx = {};
@@ -594,19 +617,19 @@ class GeidiGame extends FlameGame {
     for (final n in ['jump', 'hoe', 'straw', 'stomp', 'hurt', 'win']) {
       _sfx[n] = AudioPlayer()..setReleaseMode(ReleaseMode.stop);
     }
-    for (final n in ['voice_jump', 'voice_attack', 'voice_straw', 'voice_stomp', 'voice_win']) {
+    for (final n in ['voice_jump', 'voice_attack', 'voice_straw', 'voice_stomp', 'voice_win', 'voice_milestone']) {
       _sfx[n] = AudioPlayer()..setReleaseMode(ReleaseMode.stop);
     }
     _audioReady = true;
   }
 
-  Future<void> _play(String name) async {
+  Future<void> _play(String name, [double volume = 0.9]) async {
     if (!_audioReady) return;
     final p = _sfx[name];
     if (p == null) return;
     try {
       await p.stop();
-      await p.play(AssetSource('sfx/$name.ogg'), volume: 0.9);
+      await p.play(AssetSource('sfx/$name.ogg'), volume: volume);
     } catch (_) {}
   }
 
@@ -618,6 +641,53 @@ class GeidiGame extends FlameGame {
       await p.stop();
       await p.play(AssetSource('voice/$name.ogg'), volume: 1.0);
     } catch (_) {}
+  }
+
+  // ------------------------------------------------------------ feel
+  // Small, cheap effects: every one is a handful of dots on the same frame, no
+  // extra widgets and no images, so the frame rate does not move.
+  void _spark(double x, double y, double vx, double vy, double life, double size,
+      int kind, Color col) {
+    if (sparks.length > 150) sparks.removeRange(0, 50);
+    sparks.add(_Spark(x, y, vx, vy, life, size, kind, col));
+  }
+
+  void _dust(double x, double y, double impact) {
+    final n = impact > 700 ? 14 : 10;
+    for (var i = 0; i < n; i++) {
+      final f = i / (n - 1);
+      final dir = f < 0.5 ? -1.0 : 1.0;
+      _spark(x + dir * (8 + 22 * (1 - (f - 0.5).abs() * 2)), y - 3 - (i % 3) * 3.0,
+          dir * (45 + 70 * (i % 3)), -25.0 - 45.0 * (i % 3),
+          0.30 + 0.05 * (i % 3), 4.0 + (i % 3) * 1.6, 0,
+          i.isEven ? const Color(0xFFF2E7C4) : const Color(0xFFC9B98A));
+    }
+  }
+
+  void _splinters(double x, double y, double dir) {
+    for (var i = 0; i < 11; i++) {
+      final spread = (i - 5) * 8.0;
+      _spark(x + spread, y - 24 + (i % 3) * 6.0, dir * (150 + 70 * (i % 4)) + spread,
+          -220.0 - 90 * (i % 3), 0.5 + 0.08 * (i % 3), 9.0 + (i % 3) * 3.0, 1,
+          i.isEven ? const Color(0xFFE3B778) : const Color(0xFF9C6A33));
+    }
+  }
+
+  void _splash(double x, double y, int n, double power) {
+    for (var i = 0; i < n; i++) {
+      final a = math.pi * (0.1 + 0.8 * i / math.max(1, n - 1));
+      _spark(x + math.cos(a) * 12, y, math.cos(a) * 90 * power,
+          -math.sin(a) * (140 + 130 * power), 0.45 + 0.1 * (i % 3), 5.5, 2,
+          i.isEven ? const Color(0xFFBFE9FF) : const Color(0xFF7FC8EE));
+    }
+  }
+
+  void _sparkle(Offset at) {
+    for (var i = 0; i < 4; i++) {
+      final a = math.pi * 2 * i / 4 + t;
+      _spark(at.dx, at.dy, math.cos(a) * 60, math.sin(a) * 60 - 30, 0.3, 4.2, 0,
+          const Color(0xFFFFF0A8));
+    }
   }
 
   // ------------------------------------------------------------ input
@@ -720,6 +790,14 @@ class GeidiGame extends FlameGame {
     if (invuln > 0) invuln -= dt;
     if (swingCd > 0) swingCd -= dt;
     if (swing > 0) swing -= dt;
+    if (shake > 0) shake -= dt;
+    if (shoutCd > 0) shoutCd -= dt;
+    if (splashCd > 0) splashCd -= dt;
+    if (streakPop > 0) streakPop -= dt;
+    if (streakT > 0) {
+      streakT -= dt;
+      if (streakT <= 0) streak = 0;
+    }
 
     // horizontal
     final bool honey = powerKind == 0 && powerT > 0;
@@ -767,6 +845,8 @@ class GeidiGame extends FlameGame {
     // gravity + vertical collision
     vy += 2200 * dt;
     hy += vy * dt;
+    final wasOnGround = onGround;
+    final fallVy = vy;
     onGround = false;
     for (final s in level.ground) {
       if (hx + 15 > s[0] && hx - 15 < s[1]) {
@@ -785,6 +865,32 @@ class GeidiGame extends FlameGame {
         onGround = true;
       }
     }
+    // landing: dust under his feet, a cane rustle, and a small nudge when he
+    // comes down hard
+    if (!wasOnGround && onGround && fallVy > 240) {
+      _dust(hx, hy, fallVy);
+      if (fallVy > 800) {
+        shake = 0.2;
+        shakeAmp = 5.0;
+        _play('stomp', 0.45);
+      } else if (fallVy > 420) {
+        _play('hoe', 0.22);
+      }
+    }
+
+    // canal: a splash when he goes in or skims the surface, and he wades slow
+    final overWater = level.water.any((w) => hx > w[0] - 4 && hx < w[1] + 4);
+    if (overWater && splashCd <= 0) {
+      if (hy > groundY + 24 && vy > 0) {
+        _splash(hx, groundY + 34, 16, 1.0);
+        splashCd = 0.6;
+      } else if (vy > 120 && hy > groundY - 24) {
+        _splash(hx, groundY + 34, 7, 0.55);
+        splashCd = 0.5;
+      }
+    }
+    if (overWater && hy > groundY + 20) vx *= 0.45;
+
     if (hy > 780) {
       _hurt();
       hx = math.max(120, hx - 180);
@@ -797,7 +903,11 @@ class GeidiGame extends FlameGame {
       if (eaten.contains(i)) continue;
       if ((level.coins[i] - Offset(hx, hy - 34)).distance < (magnet ? 150 : 46)) {
         eaten.add(i);
-        straw++;
+        streak++;
+        streakT = 1.5;
+        streakPop = 0.3;
+        straw += streak >= 8 ? 3 : (streak >= 4 ? 2 : 1);
+        _sparkle(level.coins[i]);
         _play('straw');
         _say('voice_straw');
       }
@@ -816,6 +926,7 @@ class GeidiGame extends FlameGame {
       if (headHit || hoeHit) {
         opened.add(i);
         crateHit[i] = 0.5;
+        _splinters(cr.dx, cr.dy, facingRight ? 1.0 : -1.0);
         pickups.add(_Pickup(cr.dx, cr.dy - 46, -320, level.crateKind[i]));
         if (headHit) vy = 40;
         _play('stomp');
@@ -842,7 +953,13 @@ class GeidiGame extends FlameGame {
         powerKind = pk.kind;
         powerT = 12;
         pk.dead = true;
+        _sparkle(Offset(pk.x, pk.y));
         _play('win');
+        if (shoutCd <= 0) {
+          _say('voice_milestone');
+          shoutCd = 6;
+        }
+        haptics.buzz(30);
       }
     }
     pickups.removeWhere((pk) => pk.dead);
@@ -857,7 +974,21 @@ class GeidiGame extends FlameGame {
     // insects
     for (var i = 0; i < level.insects.length; i++) {
       if (killed.contains(i)) continue;
-      final ix = level.insects[i].dx + math.sin(t * 1.6 + i) * 70;
+      // he startles the bug: it turns and scuttles away, then drifts back
+      var off = insOff[i] ?? 0.0;
+      final fleeing = (insFlee[i] ?? 0) > 0;
+      if (fleeing) {
+        off = (off + (insDir[i] ?? 1.0) * 190 * dt).clamp(-115.0, 115.0);
+        insFlee[i] = (insFlee[i] ?? 0) - dt;
+      } else {
+        off *= math.max(0.0, 1 - 3.0 * dt);
+      }
+      insOff[i] = off;
+      final ix = level.insects[i].dx + math.sin(t * 1.6 + i) * 70 + off;
+      if (!fleeing && (ix - hx).abs() < 125 && (level.insects[i].dy - (hy - 34)).abs() < 95) {
+        insDir[i] = ix >= hx ? 1.0 : -1.0;
+        insFlee[i] = 0.75;
+      }
       final ins = Offset(ix, level.insects[i].dy);
       final hero = Offset(hx, hy - 34);
       final d = (ins - hero).distance;
@@ -892,6 +1023,15 @@ class GeidiGame extends FlameGame {
       _play('win');
       _say('voice_win');
     }
+    for (final sp in sparks) {
+      sp.life -= dt;
+      sp.vy += (sp.kind == 1 ? 1500 : (sp.kind == 2 ? 1300 : 420)) * dt;
+      sp.x += sp.vx * dt;
+      sp.y += sp.vy * dt;
+      if (sp.kind == 2 && sp.y > groundY + 34) sp.life = 0;
+    }
+    sparks.removeWhere((sp) => sp.life <= 0);
+
     _updateCamera(dt);
   }
 
@@ -928,6 +1068,7 @@ class GeidiGame extends FlameGame {
     hearts--;
     invuln = 1.2;
     _play('hurt');
+    haptics.buzz(60);
     if (hearts <= 0) {
       hearts = me.hearts;
       eaten.clear();
@@ -943,6 +1084,7 @@ class GeidiGame extends FlameGame {
     if (i < 0 || i >= level.crates.length || opened.contains(i)) return;
     opened.add(i);
     crateHit[i] = 0.5;
+    _splinters(level.crates[i].dx, level.crates[i].dy, facingRight ? 1.0 : -1.0);
     pickups.add(_Pickup(level.crates[i].dx, level.crates[i].dy - 46, -320, level.crateKind[i]));
   }
 
@@ -1004,7 +1146,9 @@ class GeidiGame extends FlameGame {
           Offset(0, gr.top), Offset(0, gr.bottom), [fieldPal.skyTop, fieldPal.skyBottom]);
     canvas.drawRect(gr, sky);
     canvas.scale(s);
-    canvas.translate(-camX, -camY);
+    final nudge = shake > 0 ? (shake / 0.2).clamp(0.0, 1.0) : 0.0;
+    canvas.translate(-camX + math.sin(t * 92) * shakeAmp * nudge,
+        -camY + math.cos(t * 77) * shakeAmp * 0.6 * nudge);
     _drawScene(canvas, camY);
     canvas.restore();
 
@@ -1080,7 +1224,9 @@ class GeidiGame extends FlameGame {
       if (cr.dx < camX - 140 || cr.dx > camX + designW + 140) continue;
       final isOpen = opened.contains(i);
       final sh = crateHit[i] ?? 0.0;
-      final ox = sh > 0 ? math.sin(sh * 60) * 7 : 0.0;
+      // it rattles when he is close enough to swing, and shakes hard when hit
+      final near = !isOpen && (hx - cr.dx).abs() < 95;
+      final ox = (sh > 0 ? math.sin(sh * 60) * 7 : 0.0) + (near ? math.sin(t * 26) * 2.4 : 0.0);
       final r = Rect.fromCenter(center: Offset(cr.dx + ox, cr.dy), width: 78, height: 62);
       if (!isOpen) {
         c.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(9)),
@@ -1174,7 +1320,7 @@ class GeidiGame extends FlameGame {
     // insects
     for (var i = 0; i < level.insects.length; i++) {
       if (killed.contains(i)) continue;
-      final ix = level.insects[i].dx + math.sin(t * 1.6 + i) * 70;
+      final ix = level.insects[i].dx + math.sin(t * 1.6 + i) * 70 + (insOff[i] ?? 0.0);
       final iy = level.insects[i].dy;
       c.drawOval(Rect.fromCenter(center: Offset(ix, iy), width: 44, height: 26),
           Paint()..color = const Color(0xFF6B3B22));
@@ -1195,6 +1341,19 @@ class GeidiGame extends FlameGame {
     );
 
     _drawHero(c);
+
+    // dust, splinters and water drops, drawn in front so they read clearly
+    for (final sp in sparks) {
+      final a = (sp.life / sp.maxLife).clamp(0.0, 1.0);
+      final col = sp.color.withValues(alpha: a);
+      if (sp.kind == 1) {
+        c.drawRect(
+            Rect.fromCenter(center: Offset(sp.x, sp.y), width: sp.size, height: sp.size * 0.55),
+            Paint()..color = col);
+      } else {
+        c.drawCircle(Offset(sp.x, sp.y), sp.size, Paint()..color = col);
+      }
+    }
   }
 
   // ------------------------------------------------------------ scenery
@@ -1571,6 +1730,18 @@ class GeidiGame extends FlameGame {
     c.drawRRect(pill, Paint()..color = const Color(0xCC1E1B16));
     _text(c, 'قش $straw', Offset(sz.width - pillW / 2 - 16, 18), 22, Colors.white,
         align: TextAlign.center, weight: FontWeight.w700, maxWidth: pillW);
+    // straw streak: a gold x2 / x3 chip while he is picking straw up in a row
+    if (streak >= 4) {
+      final mul = streak >= 8 ? 3 : 2;
+      final pop = 1.0 + streakPop * 2.0;
+      const chipW = 46.0;
+      final chip = RRect.fromRectAndRadius(
+          Rect.fromLTWH(sz.width - pillW - 24 - chipW, 14, chipW, 36), const Radius.circular(11));
+      c.drawRRect(chip, Paint()..color = const Color(0xCC6B4A12));
+      _text(c, 'x$mul', Offset(sz.width - pillW - 24 - chipW / 2, 17), 20 * pop,
+          const Color(0xFFFFE28A),
+          align: TextAlign.center, weight: FontWeight.w700, maxWidth: chipW);
+    }
 
     // thumbstick: base ring, inner ring and the knob the thumb drags
     {
