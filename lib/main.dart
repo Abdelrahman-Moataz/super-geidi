@@ -107,12 +107,14 @@ class _HomePageState extends State<HomePage> {
               ),
               Expanded(
                 child: LayoutBuilder(
-                  builder: (ctx, box) => CustomPaint(
-                    size: Size(box.maxWidth, box.maxHeight),
-                    painter: _HomePainter(
-                        t: 2.4,
-                        spec: cast[0],
-                        groundY: box.maxHeight * 0.84),
+                  builder: (ctx, box) => ClipRect(
+                    child: CustomPaint(
+                      size: Size(box.maxWidth, box.maxHeight),
+                      painter: _HomePainter(
+                          t: 2.4,
+                          spec: cast[0],
+                          groundY: box.maxHeight * 0.84),
+                    ),
                   ),
                 ),
               ),
@@ -2670,13 +2672,14 @@ class _HomePainter extends CustomPainter {
             stops: [0.0, 0.55, 1.0],
           ).createShader(sky));
 
+    final m = math.min(w, h);
     final sun = Offset(w * 0.78, h * 0.22);
-    canvas.drawCircle(sun, h * 0.15, Paint()..color = const Color(0x2EFFF6C0));
-    canvas.drawCircle(sun, h * 0.115, Paint()..color = const Color(0x55FFF6C0));
-    canvas.drawCircle(sun, h * 0.085, Paint()..color = const Color(0xFFFFF6D2));
+    canvas.drawCircle(sun, m * 0.15, Paint()..color = const Color(0x2EFFF6C0));
+    canvas.drawCircle(sun, m * 0.115, Paint()..color = const Color(0x55FFF6C0));
+    canvas.drawCircle(sun, m * 0.085, Paint()..color = const Color(0xFFFFF6D2));
 
-    canvas.drawCircle(Offset(w * 0.08, h * 0.73), w * 0.46, Paint()..color = fieldPal.hillA);
-    canvas.drawCircle(Offset(w * 0.64, h * 0.75), w * 0.42, Paint()..color = fieldPal.hillB);
+    canvas.drawCircle(Offset(w * 0.08, groundY - m * 0.06), m * 0.42, Paint()..color = fieldPal.hillA);
+    canvas.drawCircle(Offset(w * 0.64, groundY - m * 0.04), m * 0.38, Paint()..color = fieldPal.hillB);
 
     final cloud = Paint()..color = const Color(0xE6FFFFFF);
     for (final cld in [
