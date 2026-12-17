@@ -559,6 +559,8 @@ class GeidiGame extends FlameGame {
   }
 
   bool left = false, right = false, jumpHeld = false, attackHeld = false;
+  double analog = 0;            // -1..1 from the thumbstick, magnitude is speed
+  Offset stickKnob = Offset.zero;
   bool prevJump = false, prevAttack = false;
 
   // scene
@@ -654,26 +656,44 @@ class GeidiGame extends FlameGame {
     final x1 = edge + r;
     final x2 = edge + 3 * r + gap;
     return [
-      _Btn(Offset(x1, cy), r, _IconKind.left),
-      _Btn(Offset(x2, cy), r, _IconKind.right),
       _Btn(Offset(sz.width - x2, cy), r, _IconKind.hoe),
       _Btn(Offset(sz.width - x1, cy), r, _IconKind.jump),
     ];
   }
 
+  // The thumbstick sits where the two arrow buttons were: a base circle in the
+  // left of the tray and a knob the thumb drags. How far he pushes sets the
+  // speed, so he can creep or sprint; pushing up also jumps.
+  (Offset, double) _stick(Size sz) {
+    final band = _bandHeight(sz);
+    final trayTop = sz.height - band;
+    const edge = 14.0, gap = 10.0;
+    final rr = math.min(band * 0.44, (sz.width * 0.5 - 2 * edge - gap) / 2).clamp(26.0, 74.0);
+    return (Offset(edge + rr, trayTop + band * 0.42), rr);
+  }
+
   void onPointer(List<Offset> points, bool isDown) {
     left = right = jumpHeld = attackHeld = false;
+    analog = 0;
+    stickKnob = Offset.zero;
     final sz = size.toSize();
+    final (sc, sr) = _stick(sz);
+    for (final p in points) {
+      if (p.dy > sz.height - _bandHeight(sz) && p.dx < sz.width * 0.5) {
+        // the knob stays inside the base ring: full push is where the knob
+        // touches the rim, and that is also top speed
+        final travel = sr * 0.54;
+        var d = p - sc;
+        if (d.distance > travel) d = d / d.distance * travel;
+        analog = (d.dx / travel).clamp(-1.0, 1.0);
+        stickKnob = d;
+        if (d.dy < -travel * 0.55) jumpHeld = true;
+      }
+    }
     for (final p in points) {
       for (final b in _buttons(sz)) {
         if ((p - b.c).distance <= b.r * 1.18) {
           switch (b.kind) {
-            case _IconKind.left:
-              left = true;
-              break;
-            case _IconKind.right:
-              right = true;
-              break;
             case _IconKind.hoe:
               attackHeld = true;
               break;
@@ -719,7 +739,8 @@ class GeidiGame extends FlameGame {
         }
       }
     }
-    vx = (left ? -speed : 0) + (right ? speed : 0);
+    vx = _autoWalk ? speed : analog * speed;
+    if (vx.abs() < 12) vx = 0;
     if (vx != 0) facingRight = vx > 0;
     hx += vx * dt;
 
@@ -1370,65 +1391,128 @@ class GeidiGame extends FlameGame {
 
   void _drawHero(Canvas c) {
     final blink = invuln > 0 && (t * 12).floor() % 2 == 0;
+    final moving = vx.abs() > 8;
+    final air = !onGround;
+    final spd = (vx.abs() / 320).clamp(0.0, 1.6);
+    final phase = t * 10.5 * (moving ? (0.55 + spd) : 0.0);
+    final lean = moving ? 0.05 * spd * (facingRight ? 1 : 1) : 0.0;
+    final sway = moving ? math.sin(phase) * 5.2 : math.sin(t * 1.8) * 1.4;
+    final hemLift = air ? (vy < 0 ? 10.0 : 4.0) : 0.0;
+
     c.save();
     c.translate(hx, hy);
     if (!facingRight) c.scale(-1, 1);
+    c.rotate(lean);
+    c.translate(0, moving ? math.sin(phase * 2) * 1.8 : 0.0);
     final skin = Paint()..color = me.skin;
     final robe = Paint()..color = me.robe;
+    final robeShade = Paint()..color = _darken(me.robe, 0.10);
+    final robeDeep = Paint()..color = _darken(me.robe, 0.20);
     final sash = Paint()..color = me.sash;
     final ink = Paint()..color = const Color(0xFF241A12);
     final edge = Paint()..color = const Color(0xFF2A2018);
 
-    // legs, with a small walking bob
-    final step = vx != 0 ? math.sin(t * 14) * 2.5 : 0.0;
-    var i = 0;
-    for (final dx in const [-8.0, 8.0]) {
-      final dy = -8 + (i == 0 ? step : -step);
-      c.drawRect(Rect.fromCenter(center: Offset(dx, dy), width: 11, height: 18), edge);
-      c.drawRect(Rect.fromCenter(center: Offset(dx, dy), width: 9, height: 16),
+    // legs: swing from the hip, with the knee folded on the forward stride
+    for (var i = 0; i < 2; i++) {
+      final back = i == 0;
+      final sw = moving
+          ? math.sin(phase + (back ? math.pi : 0)) * 0.92
+          : (air ? (back ? -0.42 : 0.30) : 0.0);
+      c.save();
+      c.translate(back ? -7 : 7, -26);
+      c.rotate(sw);
+      c.drawRect(Rect.fromCenter(center: const Offset(0, 12), width: 11, height: 26), edge);
+      c.drawRect(Rect.fromCenter(center: const Offset(0, 12), width: 9, height: 24),
           Paint()..color = const Color(0xFF59422E));
-      i++;
+      // bare foot
+      c.drawRect(Rect.fromCenter(center: const Offset(1, 24), width: 13, height: 7),
+          Paint()..color = const Color(0xFF8A6238));
+      c.restore();
     }
 
-    // galabeya, flared, drawn over a dark edge so he reads at small size
-    Path robePath(double g) => Path()
-      ..moveTo(-13 - g, -56 + g)
-      ..lineTo(13 + g, -56 + g)
-      ..lineTo(23 + g, -5 + g)
-      ..lineTo(-23 - g, -5 + g)
-      ..close();
+    // galabeya: a flared cloth whose hem swings, trails behind him and lifts
+    // off the ground when he jumps
+    Path robePath(double g) {
+      final hem = -11.0 - hemLift + g;
+      final trail = moving ? -7.5 * spd : 0.0;
+      final s1 = sway + trail;
+      return Path()
+        ..moveTo(-13 - g + sway * 0.25, -56 + g)
+        ..lineTo(13 + g + sway * 0.25, -56 + g)
+        ..quadraticBezierTo(21 + g + s1 * 0.7, -30, 24 + g + s1 * 1.5, hem)
+        ..quadraticBezierTo(s1 * 0.8, hem + 3.5 + math.sin(phase * 1.0) * 1.6, -24 - g + s1 * 1.5, hem)
+        ..quadraticBezierTo(-21 - g + s1 * 0.7, -30, -13 - g + sway * 0.25, -56 + g)
+        ..close();
+    }
+
     c.drawPath(robePath(2.2), edge);
     c.drawPath(robePath(0), robe);
+    // cloth folds: two soft creases that travel with the swing
+    for (var i = 0; i < 2; i++) {
+      final fx = (i == 0 ? -7.0 : 7.0) + sway * 0.5;
+      c.drawPath(
+          Path()
+            ..moveTo(fx * 0.6, -50)
+            ..quadraticBezierTo(fx + sway * 0.6, -30, fx * 2.4 + sway, -9 - hemLift),
+          Paint()
+            ..color = robeShade.color
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.4);
+    }
 
-    // red sash
+    // sash: the belt, plus two tails that stream as he moves and fly up on a jump
     c.drawPath(
         Path()
-          ..moveTo(-11, -32)
-          ..lineTo(11, -32)
-          ..lineTo(12, -22)
-          ..lineTo(-12, -22)
+          ..moveTo(-11, -33)
+          ..lineTo(11, -33)
+          ..lineTo(12, -23)
+          ..lineTo(-12, -23)
           ..close(),
         sash);
-
-    // arms
-    for (final dx in const [-16.0, 16.0]) {
-      c.drawRect(Rect.fromCenter(center: Offset(dx, -40), width: 9, height: 24), edge);
-      c.drawRect(Rect.fromCenter(center: Offset(dx, -40), width: 7, height: 22), skin);
+    for (var i = 0; i < 2; i++) {
+      final w = math.sin(phase + i * 1.7) * (moving ? 5.0 : 2.0);
+      final lift = air ? (vy < 0 ? 16.0 : 8.0) : 0.0;
+      final len = 21.0 - lift * 0.35;
+      c.drawPath(
+          Path()
+            ..moveTo(-6 + i * 4, -23)
+            ..quadraticBezierTo(-12 + i * 5 + w, -23 + len * 0.55 - lift * 0.5,
+                -14 + i * 6 + w * 1.4, -23 + len - lift),
+          Paint()
+            ..color = me.sash
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 5.0
+            ..strokeCap = StrokeCap.round);
     }
 
-    // head
-    c.drawCircle(const Offset(0, -68), 14.6, edge);
-    c.drawCircle(const Offset(0, -68), 13, skin);
+    // arms: swing opposite the legs, and lift a little when he is in the air
+    for (var i = 0; i < 2; i++) {
+      final back = i == 0;
+      final sw = moving
+          ? math.sin(phase + (back ? 0 : math.pi)) * 0.68
+          : (air ? (back ? -0.5 : 0.35) : 0.0);
+      c.save();
+      c.translate(back ? -14 : 14, -50);
+      c.rotate(sw + (back ? -0.12 : 0.12));
+      c.drawRect(Rect.fromCenter(center: const Offset(0, 12), width: 9, height: 26), edge);
+      c.drawRect(Rect.fromCenter(center: const Offset(0, 12), width: 7, height: 24), skin);
+      c.restore();
+    }
+
+    // head, with a small bob that follows the stride
+    final bob = moving ? math.sin(phase * 2) * 1.3 : 0.0;
+    c.drawCircle(Offset(0, -68 + bob), 14.6, edge);
+    c.drawCircle(Offset(0, -68 + bob), 13, skin);
     if (!blink) {
-      c.drawCircle(const Offset(-4.5, -70), 2.4, ink);
-      c.drawCircle(const Offset(4.5, -70), 2.4, ink);
+      c.drawCircle(Offset(-4.5, -70 + bob), 2.4, ink);
+      c.drawCircle(Offset(4.5, -70 + bob), 2.4, ink);
     }
-    c.drawRect(Rect.fromCenter(center: const Offset(0, -62), width: 15, height: 3.2), ink);
+    c.drawRect(Rect.fromCenter(center: Offset(0, -62 + bob), width: 15, height: 3.2), ink);
 
     // taqibi cap and its band
-    c.drawCircle(const Offset(0, -81), 14, edge);
-    c.drawCircle(const Offset(0, -81), 12.5, robe);
-    c.drawRect(Rect.fromCenter(center: const Offset(0, -88), width: 15, height: 6), robe);
+    c.drawCircle(Offset(0, -81 + bob), 14, edge);
+    c.drawCircle(Offset(0, -81 + bob), 12.5, robe);
+    c.drawRect(Rect.fromCenter(center: Offset(0, -88 + bob), width: 15, height: 6), robeDeep);
 
     // hoe
     c.save();
@@ -1488,6 +1572,38 @@ class GeidiGame extends FlameGame {
     _text(c, 'قش $straw', Offset(sz.width - pillW / 2 - 16, 18), 22, Colors.white,
         align: TextAlign.center, weight: FontWeight.w700, maxWidth: pillW);
 
+    // thumbstick: base ring, inner ring and the knob the thumb drags
+    {
+      final (sc, sr) = _stick(sz);
+      c.drawCircle(sc, sr, Paint()..color = const Color(0xFF241F17));
+      c.drawCircle(sc, sr, Paint()
+        ..color = const Color(0x55FFE7A8)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5);
+      c.drawCircle(sc, sr * 0.62, Paint()
+        ..color = const Color(0x33FFE7A8)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2);
+      // faint cross so the range reads at a glance
+      for (final d in const [Offset(-1, 0), Offset(1, 0), Offset(0, -1), Offset(0, 1)]) {
+        c.drawLine(sc + Offset(d.dx * sr * 0.75, d.dy * sr * 0.75),
+            sc + Offset(d.dx * sr * 0.92, d.dy * sr * 0.92),
+            Paint()
+              ..color = const Color(0x44FFE7A8)
+              ..strokeWidth = 2);
+      }
+      var kn = stickKnob;
+      final travel = sr * 0.54;
+      if (kn.distance > travel) kn = kn / kn.distance * travel;
+      final knob = sc + kn;
+      c.drawCircle(knob, sr * 0.46, Paint()..color = const Color(0xFF3A3226));
+      c.drawCircle(knob, sr * 0.46, Paint()
+        ..color = const Color(0x99FFE7A8)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.5);
+      c.drawCircle(knob, sr * 0.18, Paint()..color = const Color(0x66FFF3D2));
+    }
+
     // control buttons: same shape, same spacing, mirrored left and right
     for (final b in _buttons(sz)) {
       c.drawCircle(b.c, b.r, Paint()..color = const Color(0xFF241F17));
@@ -1501,20 +1617,6 @@ class GeidiGame extends FlameGame {
         ..style = PaintingStyle.fill;
       final rr = b.r;
       switch (b.kind) {
-        case _IconKind.left:
-          c.drawPath(Path()
-            ..moveTo(b.c.dx + rr * 0.26, b.c.dy - rr * 0.40)
-            ..lineTo(b.c.dx + rr * 0.26, b.c.dy + rr * 0.40)
-            ..lineTo(b.c.dx - rr * 0.34, b.c.dy)
-            ..close(), icon);
-          break;
-        case _IconKind.right:
-          c.drawPath(Path()
-            ..moveTo(b.c.dx - rr * 0.26, b.c.dy - rr * 0.40)
-            ..lineTo(b.c.dx - rr * 0.26, b.c.dy + rr * 0.40)
-            ..lineTo(b.c.dx + rr * 0.34, b.c.dy)
-            ..close(), icon);
-          break;
         case _IconKind.jump:
           c.drawPath(Path()
             ..moveTo(b.c.dx, b.c.dy - rr * 0.46)
@@ -1631,7 +1733,7 @@ class GeidiGame extends FlameGame {
   }
 }
 
-enum _IconKind { left, right, hoe, jump }
+enum _IconKind { hoe, jump }
 
 class _Btn {
   final Offset c;
@@ -1639,8 +1741,6 @@ class _Btn {
   final _IconKind kind;
   _Btn(this.c, this.r, this.kind);
   String get caption => switch (kind) {
-        _IconKind.left => '',
-        _IconKind.right => '',
         _IconKind.hoe => 'شوطة',
         _IconKind.jump => 'اقفز',
       };

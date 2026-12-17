@@ -22,6 +22,23 @@ void main() {
 
     final st = tester.state(find.byType(app.GamePage)) as dynamic;
     final g = st.game as app.GeidiGame;
+    // walk cycle driven through the thumbstick: stick pushed right, he walks
+    g.analog = 0.9;
+    g.stickKnob = const Offset(50, 0);
+    await pumpFor(tester, 12);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/w1.png'));
+    await pumpFor(tester, 6);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/w2.png'));
+    await pumpFor(tester, 6);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/w3.png'));
+    g.vy = -620;
+    g.onGround = false;
+    await pumpFor(tester, 5);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/w4.png'));
+    g.analog = 0;
+    g.stickKnob = Offset.zero;
+    await pumpFor(tester, 30);
+
     g.debugHitCrate(0);
     await pumpFor(tester, 8);
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/2_crate_open.png'));
