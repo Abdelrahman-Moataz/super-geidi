@@ -18,12 +18,16 @@ class GeidiApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
         debugShowCheckedModeBanner: false,
         title: 'سوبر جعيدي',
-        home: const GamePage(),
+        home: Uri.base.queryParameters['probe'] == '1'
+            ? const ProbePage()
+            : const GamePage(),
       );
 }
 
 class GamePage extends StatefulWidget {
   const GamePage({super.key});
+  /// the front door is on by default; tests switch it off to frame the level
+  static bool homeEnabled = true;
   @override
   State<GamePage> createState() => _GamePageState();
 }
@@ -67,10 +71,25 @@ class _GamePageState extends State<GamePage> {
 
   bool _selectOpen = false;
   bool _shopOpen = false;
+  bool _homeOpen = GamePage.homeEnabled;
 
   @override
   Widget build(BuildContext context) {
-    game.paused = _selectOpen || _shopOpen;
+    game.paused = _selectOpen || _shopOpen || _homeOpen;
+    // The front door is its own page, not a layer over the game: a page with no
+    // game canvas under it is the one arrangement where the buttons take a tap.
+    if (_homeOpen) {
+      return Scaffold(
+        backgroundColor: const Color(0xFF0B0F14),
+        body: Stack(
+          children: [
+            _home(),
+            if (_selectOpen) _levelSelect(),
+            if (_shopOpen) _shop(),
+          ],
+        ),
+      );
+    }
     return Scaffold(
         backgroundColor: const Color(0xFF0B0F14),
         body: Stack(
@@ -84,15 +103,21 @@ class _GamePageState extends State<GamePage> {
                 child: GameWidget(game: game),
               ),
             ),
-            if (!_selectOpen && !_shopOpen)
+            if (!_selectOpen && !_shopOpen && !_homeOpen)
               Positioned(
                 top: 96,
                 left: 14,
                 child: Row(
                   children: [
-                    _roundButton('المراحل', () => setState(() => _selectOpen = true)),
+                    _roundButton('المراحل', () {
+                      game.stopAllAudio();
+                      setState(() => _selectOpen = true);
+                    }),
                     const SizedBox(width: 8),
-                    _roundButton('الدكان', () => setState(() => _shopOpen = true)),
+                    _roundButton('الدكان', () {
+                      game.stopAllAudio();
+                      setState(() => _shopOpen = true);
+                    }),
                   ],
                 ),
               ),
@@ -103,22 +128,197 @@ class _GamePageState extends State<GamePage> {
       );
   }
 
-  Widget _roundButton(String label, VoidCallback onTap) => Material(
-        color: const Color(0xCC1E1B16),
-        borderRadius: BorderRadius.circular(14),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(14),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            child: Text(label,
-                style: const TextStyle(
-                    fontFamily: 'Cairo',
-                    fontSize: 18,
-                    color: Color(0xFFFFF3D2),
-                    fontWeight: FontWeight.w700)),
+  void _startGame() {
+    setState(() => _homeOpen = false);
+    game.stopAllAudio();
+  }
+
+  // The front door: title, Geidi himself, and the three ways in.
+  Widget _home() => Positioned.fill(
+        child: Directionality(
+          textDirection: TextDirection.rtl,
+          child: LayoutBuilder(builder: (ctx, box) {
+            final titleSize = (box.maxWidth * 0.10).clamp(26.0, 54.0);
+            final landscape = box.maxWidth > box.maxHeight;
+            final groundY = landscape ? box.maxHeight - 74 : box.maxHeight * 0.80;
+            return Stack(
+              children: [
+                Positioned.fill(child: _HomeArt(spec: cast[game.charIndex], groundY: groundY)),
+                Positioned(
+                  top: 0,
+                  left: 0,
+                  right: 0,
+                  child: SafeArea(
+                    child: Padding(
+                      padding: const EdgeInsets.only(top: 10),
+                      child: Column(
+                        children: [
+                          const SizedBox(height: 8),
+                          Text('سوبر جعيدي',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                  fontFamily: 'Cairo',
+                                  fontSize: titleSize,
+                                  height: 1.55,
+                                  fontWeight: FontWeight.w900,
+                                  color: const Color(0xFFFFF3D2),
+                                  shadows: const [
+                                    Shadow(
+                                        color: Color(0xFF3B2412),
+                                        offset: Offset(0, 3)),
+                                    Shadow(
+                                        color: Color(0x55240F05),
+                                        offset: Offset(0, 7),
+                                        blurRadius: 14),
+                                  ])),
+                          SizedBox(height: titleSize * 0.62),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 14, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: const Color(0xCC1E1B16),
+                              borderRadius: BorderRadius.circular(999),
+                              border:
+                                  Border.all(color: const Color(0xFF3A3227)),
+                            ),
+                            child: const Text('مغامرة في أرض الصعيد',
+                                style: TextStyle(
+                                    fontFamily: 'Cairo',
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFFFFE7A8))),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  top: 10,
+                  right: 12,
+                  child: SafeArea(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                          horizontal: 12, vertical: 6),
+                      decoration: BoxDecoration(
+                        color: const Color(0xE61E1B16),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: const Color(0xFF3A3227)),
+                      ),
+                      child: Text('قش ${game.straw}',
+                          style: const TextStyle(
+                              fontFamily: 'Cairo',
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: Colors.white)),
+                    ),
+                  ),
+                ),
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: SafeArea(
+                    child: Padding(
+                      padding: EdgeInsets.fromLTRB(20, 0, 20, landscape ? 12 : 20),
+                      child: landscape
+                          ? Row(
+                              children: [
+                                Expanded(
+                                  flex: 2,
+                                  child: _homeButton('ابدأ اللعبة',
+                                      primary: true, compact: true, onTap: _startGame),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: _homeButton('الدكان', compact: true, onTap: () {
+                                    game.stopAllAudio();
+                                    setState(() => _shopOpen = true);
+                                  }),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: _homeButton('المراحل', compact: true, onTap: () {
+                                    game.stopAllAudio();
+                                    setState(() => _selectOpen = true);
+                                  }),
+                                ),
+                              ],
+                            )
+                          : Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                _homeButton('ابدأ اللعبة', primary: true, onTap: _startGame),
+                                const SizedBox(height: 10),
+                                Row(
+                                  children: [
+                                    Expanded(
+                                      child: _homeButton('الدكان', onTap: () {
+                                        game.stopAllAudio();
+                                        setState(() => _shopOpen = true);
+                                      }),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: _homeButton('المراحل', onTap: () {
+                                        game.stopAllAudio();
+                                        setState(() => _selectOpen = true);
+                                      }),
+                                    ),
+                                  ],
+                                ),
+                              ],
+                            ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          }),
+        ),
+      );
+
+  Widget _homeButton(String label,
+          {bool primary = false, bool compact = false, required VoidCallback onTap}) =>
+      ElevatedButton(
+        onPressed: onTap,
+        style: ElevatedButton.styleFrom(
+          backgroundColor:
+              primary ? const Color(0xFF2F6B34) : const Color(0xE61A1712),
+          foregroundColor:
+              primary ? const Color(0xFFF4FFE9) : const Color(0xFFFFF3D2),
+          elevation: 0,
+          minimumSize: Size(0, compact ? 50 : (primary ? 62 : 50)),
+          padding: EdgeInsets.zero,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(primary ? 20 : 16),
+            side: BorderSide(
+                color: primary
+                    ? const Color(0xFF6DB473)
+                    : const Color(0xFF3A3227),
+                width: primary ? 2 : 1),
           ),
         ),
+        child: Text(label,
+            style: TextStyle(
+                fontFamily: 'Cairo',
+                fontSize: compact ? 19 : (primary ? 24 : 18),
+                fontWeight: FontWeight.w800)),
+      );
+
+  Widget _roundButton(String label, VoidCallback onTap) => ElevatedButton(
+        onPressed: onTap,
+        style: ElevatedButton.styleFrom(
+          backgroundColor: const Color(0xCC1E1B16),
+          foregroundColor: const Color(0xFFFFF3D2),
+          elevation: 0,
+          minimumSize: const Size(0, 40),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+        ),
+        child: Text(label,
+            style: const TextStyle(
+                fontFamily: 'Cairo', fontSize: 18, fontWeight: FontWeight.w700)),
       );
 
   Widget _shop() => Positioned.fill(
@@ -271,16 +471,13 @@ class _GamePageState extends State<GamePage> {
         ],
       ),
     );
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: () {
-          game.buy(i);
-          setState(() {});
-        },
-        child: body,
-      ),
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: () {
+        game.buy(i);
+        setState(() {});
+      },
+      child: body,
     );
   }
 
@@ -320,7 +517,10 @@ class _GamePageState extends State<GamePage> {
                       padding: const EdgeInsets.only(left: 10),
                       child: _levelCard('${i + 1}', true, () {
                         game.startLevel(i);
-                        setState(() => _selectOpen = false);
+                        setState(() {
+                          _selectOpen = false;
+                          _homeOpen = false;
+                        });
                       }),
                     ),
                 ],
@@ -352,12 +552,14 @@ class _GamePageState extends State<GamePage> {
   Widget _levelCard(String label, bool open, VoidCallback onTap) => SizedBox(
         width: 86,
         height: 86,
-        child: Material(
-          color: open ? const Color(0xFF2F6B34) : const Color(0xFF2A251C),
-          borderRadius: BorderRadius.circular(18),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(18),
-            onTap: open ? onTap : null,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: open ? onTap : null,
+          child: Container(
+            decoration: BoxDecoration(
+              color: open ? const Color(0xFF2F6B34) : const Color(0xFF2A251C),
+              borderRadius: BorderRadius.circular(18),
+            ),
             child: Center(
               child: Text(label,
                   style: const TextStyle(
@@ -397,6 +599,164 @@ class _GamePageState extends State<GamePage> {
 }
 
 // ---------------------------------------------------------------- palette
+// ------------------------------------------------------------ hero art
+Color _shade(Color col, double t) => Color.lerp(col, const Color(0xFF000000), t)!;
+
+/// Geidi, drawn once and used everywhere: in the level and on the front door.
+void drawGeidi(
+  Canvas c, {
+  required CharSpec me,
+  required Offset at,
+  double t = 0,
+  double vx = 0,
+  double vy = 0,
+  bool onGround = true,
+  bool facingRight = true,
+  double swing = -1,
+  double hoeTilt = -0.35,
+  bool blink = false,
+  double scale = 1,
+}) {
+    final moving = vx.abs() > 8;
+    final air = !onGround;
+    final spd = (vx.abs() / 320).clamp(0.0, 1.6);
+    final phase = t * 10.5 * (moving ? (0.55 + spd) : 0.0);
+    final lean = moving ? 0.05 * spd * (facingRight ? 1 : 1) : 0.0;
+    final sway = moving ? math.sin(phase) * 5.2 : math.sin(t * 1.8) * 1.4;
+    final hemLift = air ? (vy < 0 ? 10.0 : 4.0) : 0.0;
+
+    c.save();
+    c.translate(at.dx, at.dy);
+    if (scale != 1) c.scale(scale);
+    if (!facingRight) c.scale(-1, 1);
+    c.rotate(lean);
+    c.translate(0, moving ? math.sin(phase * 2) * 1.8 : 0.0);
+    final skin = Paint()..color = me.skin;
+    final robe = Paint()..color = me.robe;
+    final robeShade = Paint()..color = _shade(me.robe, 0.10);
+    final robeDeep = Paint()..color = _shade(me.robe, 0.20);
+    final sash = Paint()..color = me.sash;
+    final ink = Paint()..color = const Color(0xFF241A12);
+    final edge = Paint()..color = const Color(0xFF2A2018);
+
+    // legs: swing from the hip, with the knee folded on the forward stride
+    for (var i = 0; i < 2; i++) {
+      final back = i == 0;
+      final sw = moving
+          ? math.sin(phase + (back ? math.pi : 0)) * 0.92
+          : (air ? (back ? -0.42 : 0.30) : 0.0);
+      c.save();
+      c.translate(back ? -7 : 7, -26);
+      c.rotate(sw);
+      c.drawRect(Rect.fromCenter(center: const Offset(0, 12), width: 11, height: 26), edge);
+      c.drawRect(Rect.fromCenter(center: const Offset(0, 12), width: 9, height: 24),
+          Paint()..color = const Color(0xFF59422E));
+      // bare foot
+      c.drawRect(Rect.fromCenter(center: const Offset(1, 24), width: 13, height: 7),
+          Paint()..color = const Color(0xFF8A6238));
+      c.restore();
+    }
+
+    // galabeya: a flared cloth whose hem swings, trails behind him and lifts
+    // off the ground when he jumps
+    Path robePath(double g) {
+      final hem = -11.0 - hemLift + g;
+      final trail = moving ? -7.5 * spd : 0.0;
+      final s1 = sway + trail;
+      return Path()
+        ..moveTo(-13 - g + sway * 0.25, -56 + g)
+        ..lineTo(13 + g + sway * 0.25, -56 + g)
+        ..quadraticBezierTo(21 + g + s1 * 0.7, -30, 24 + g + s1 * 1.5, hem)
+        ..quadraticBezierTo(s1 * 0.8, hem + 3.5 + math.sin(phase * 1.0) * 1.6, -24 - g + s1 * 1.5, hem)
+        ..quadraticBezierTo(-21 - g + s1 * 0.7, -30, -13 - g + sway * 0.25, -56 + g)
+        ..close();
+    }
+
+    c.drawPath(robePath(2.2), edge);
+    c.drawPath(robePath(0), robe);
+    // cloth folds: two soft creases that travel with the swing
+    for (var i = 0; i < 2; i++) {
+      final fx = (i == 0 ? -7.0 : 7.0) + sway * 0.5;
+      c.drawPath(
+          Path()
+            ..moveTo(fx * 0.6, -50)
+            ..quadraticBezierTo(fx + sway * 0.6, -30, fx * 2.4 + sway, -9 - hemLift),
+          Paint()
+            ..color = robeShade.color
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.4);
+    }
+
+    // sash: the belt, plus two tails that stream as he moves and fly up on a jump
+    c.drawPath(
+        Path()
+          ..moveTo(-11, -33)
+          ..lineTo(11, -33)
+          ..lineTo(12, -23)
+          ..lineTo(-12, -23)
+          ..close(),
+        sash);
+    for (var i = 0; i < 2; i++) {
+      final w = math.sin(phase + i * 1.7) * (moving ? 5.0 : 2.0);
+      final lift = air ? (vy < 0 ? 16.0 : 8.0) : 0.0;
+      final len = 21.0 - lift * 0.35;
+      c.drawPath(
+          Path()
+            ..moveTo(-6 + i * 4, -23)
+            ..quadraticBezierTo(-12 + i * 5 + w, -23 + len * 0.55 - lift * 0.5,
+                -14 + i * 6 + w * 1.4, -23 + len - lift),
+          Paint()
+            ..color = me.sash
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 5.0
+            ..strokeCap = StrokeCap.round);
+    }
+
+    // arms: swing opposite the legs, and lift a little when he is in the air
+    for (var i = 0; i < 2; i++) {
+      final back = i == 0;
+      final sw = moving
+          ? math.sin(phase + (back ? 0 : math.pi)) * 0.68
+          : (air ? (back ? -0.5 : 0.35) : 0.0);
+      c.save();
+      c.translate(back ? -14 : 14, -50);
+      c.rotate(sw + (back ? -0.12 : 0.12));
+      c.drawRect(Rect.fromCenter(center: const Offset(0, 12), width: 9, height: 26), edge);
+      c.drawRect(Rect.fromCenter(center: const Offset(0, 12), width: 7, height: 24), skin);
+      c.restore();
+    }
+
+    // head, with a small bob that follows the stride
+    final bob = moving ? math.sin(phase * 2) * 1.3 : 0.0;
+    c.drawCircle(Offset(0, -68 + bob), 14.6, edge);
+    c.drawCircle(Offset(0, -68 + bob), 13, skin);
+    if (!blink) {
+      c.drawCircle(Offset(-4.5, -70 + bob), 2.4, ink);
+      c.drawCircle(Offset(4.5, -70 + bob), 2.4, ink);
+    }
+    c.drawRect(Rect.fromCenter(center: Offset(0, -62 + bob), width: 15, height: 3.2), ink);
+
+    // taqibi cap and its band
+    c.drawCircle(Offset(0, -81 + bob), 14, edge);
+    c.drawCircle(Offset(0, -81 + bob), 12.5, robe);
+    c.drawRect(Rect.fromCenter(center: Offset(0, -88 + bob), width: 15, height: 6), robeDeep);
+
+    // hoe
+    c.save();
+    c.translate(13, -46);
+    c.rotate(swing > 0 ? (-0.9 + (0.34 - swing) * 4.2) : hoeTilt);
+    c.drawRect(Rect.fromCenter(center: const Offset(0, 17), width: 7, height: 60), edge);
+    c.drawRect(Rect.fromCenter(center: const Offset(0, 17), width: 5, height: 58),
+        Paint()..color = const Color(0xFF9E6B38));
+    c.drawRect(Rect.fromCenter(center: const Offset(6, -11), width: 21, height: 10), edge);
+    c.drawRect(Rect.fromCenter(center: const Offset(6, -11), width: 19, height: 8),
+        Paint()..color = const Color(0xFFB8BCC7));
+    c.restore();
+
+    c.restore();
+  
+}
+
 class Pal {
   final Color skyTop, skyBottom, hillA, hillB, soil, soilDark, grass, grassDark,
       water, waterTop, platform, tree, frond, cane, reed, house;
@@ -595,6 +955,7 @@ class GeidiGame extends FlameGame {
   int streak = 0;
   double streakT = 0, streakPop = 0;
   double shoutCd = 0, splashCd = 0;
+  double wadeT = 0; // canal: he wades out slowly, no heart lost
   final Map<int, double> insOff = {};
   final Map<int, double> insFlee = {};
   final Map<int, double> insDir = {};
@@ -608,6 +969,34 @@ class GeidiGame extends FlameGame {
   static const double groundY = 560;
   static const double designW = 1280;
   static const double designH = 720;
+
+  // Audio hygiene. The old code gave every sound one player and stopped it
+  // before every replay, so a run of قش restarted the same clip every 0.27 s and
+  // three sounds sat on top of each other. Now: a retrigger gap per sound, a cap
+  // on how many one-shots may be alive together, one voice line at a time with
+  // its own gap, effects ducked while the voice talks, and a clean stop when a
+  // screen opens or a level restarts.
+  final Map<String, double> _lastAt = {};
+  final List<double> _live = [];
+  double _voiceBusy = 0;
+  String _voiceNow = '';
+
+  static const Map<String, double> _clipLen = {
+    'jump': 0.79, 'hoe': 0.31, 'straw': 1.00, 'stomp': 0.23, 'hurt': 0.86, 'win': 2.19,
+    'voice_jump': 0.65, 'voice_attack': 1.29, 'voice_straw': 0.74, 'voice_stomp': 0.44,
+    'voice_win': 0.92, 'voice_milestone': 1.70,
+  };
+  static const Map<String, double> _gap = {
+    'straw': 0.11, 'stomp': 0.10, 'hoe': 0.13, 'jump': 0.16, 'hurt': 0.7, 'win': 1.2,
+  };
+  static const Map<String, double> _voiceGap = {
+    'voice_straw': 3.4, 'voice_jump': 2.4, 'voice_attack': 2.8,
+    'voice_stomp': 1.8, 'voice_milestone': 6.0, 'voice_win': 1.5,
+  };
+  static const Map<String, int> _voicePri = {
+    'voice_straw': 0, 'voice_jump': 1, 'voice_attack': 1, 'voice_stomp': 1,
+    'voice_milestone': 2, 'voice_win': 3,
+  };
 
   @override
   Future<void> onLoad() async {
@@ -623,13 +1012,34 @@ class GeidiGame extends FlameGame {
     _audioReady = true;
   }
 
+  /// Everything silent, now. Used when a level restarts or a screen opens over
+  /// the game, so nothing keeps playing under a banner or a menu.
+  void stopAllAudio() {
+    _voiceBusy = 0;
+    _voiceNow = '';
+    _live.clear();
+    _lastAt.clear();
+    for (final p in _sfx.values) {
+      try {
+        p.stop();
+      } catch (_) {}
+    }
+  }
+
   Future<void> _play(String name, [double volume = 0.9]) async {
     if (!_audioReady) return;
     final p = _sfx[name];
     if (p == null) return;
+    final gap = _gap[name] ?? 0.08;
+    if (t - (_lastAt[name] ?? -99) < gap) return; // same sound retriggered too soon
+    _live.removeWhere((e) => e <= t);
+    if (_live.length >= 4) return; // too many one-shots already in the air
+    _lastAt[name] = t;
+    _live.add(t + (_clipLen[name] ?? 0.5));
+    final ducked = _voiceBusy > t ? volume * 0.45 : volume;
     try {
       await p.stop();
-      await p.play(AssetSource('sfx/$name.ogg'), volume: volume);
+      await p.play(AssetSource('sfx/$name.ogg'), volume: ducked);
     } catch (_) {}
   }
 
@@ -637,6 +1047,17 @@ class GeidiGame extends FlameGame {
     if (!_audioReady) return;
     final p = _sfx[name];
     if (p == null) return;
+    final gap = _voiceGap[name] ?? 2.0;
+    if (t - (_lastAt[name] ?? -99) < gap) return; // the same line again too soon
+    if (_voiceBusy > t) {
+      // someone is already talking: only a more important line may cut in
+      final mine = _voicePri[name] ?? 0;
+      final theirs = _voicePri[_voiceNow] ?? 0;
+      if (mine <= theirs) return;
+    }
+    _lastAt[name] = t;
+    _voiceNow = name;
+    _voiceBusy = t + (_clipLen[name] ?? 1.0);
     try {
       await p.stop();
       await p.play(AssetSource('voice/$name.ogg'), volume: 1.0);
@@ -793,6 +1214,7 @@ class GeidiGame extends FlameGame {
     if (shake > 0) shake -= dt;
     if (shoutCd > 0) shoutCd -= dt;
     if (splashCd > 0) splashCd -= dt;
+    if (wadeT > 0) wadeT -= dt;
     if (streakPop > 0) streakPop -= dt;
     if (streakT > 0) {
       streakT -= dt;
@@ -818,6 +1240,7 @@ class GeidiGame extends FlameGame {
       }
     }
     vx = _autoWalk ? speed : analog * speed;
+    if (wadeT > 0) vx *= 0.4; // climbing out of the canal: slow, and that is the cost
     if (vx.abs() < 12) vx = 0;
     if (vx != 0) facingRight = vx > 0;
     hx += vx * dt;
@@ -891,11 +1314,22 @@ class GeidiGame extends FlameGame {
     }
     if (overWater && hy > groundY + 20) vx *= 0.45;
 
+    // falling in the canal costs time, not a heart: he sinks, then wades out to
+    // the nearer bank, slowed for a moment. The insects are the only thing that hurts.
     if (hy > 780) {
-      _hurt();
-      hx = math.max(120, hx - 180);
-      hy = groundY - 40;
+      final gaps = level.water.where((w) => hx > w[0] - 30 && hx < w[1] + 30).toList();
+      if (gaps.isNotEmpty) {
+        final g = gaps.first;
+        hx = (hx - g[0]).abs() <= (hx - g[1]).abs() ? g[0] - 34 : g[1] + 34;
+        wadeT = 1.2;
+        _splash(hx, groundY + 30, 10, 0.8);
+        _play('stomp', 0.3);
+      } else {
+        hx = math.max(120, hx - 180);
+      }
+      hy = groundY - 6;
       vy = 0;
+      onGround = true;
     }
 
     // coins
@@ -904,9 +1338,9 @@ class GeidiGame extends FlameGame {
       if ((level.coins[i] - Offset(hx, hy - 34)).distance < (magnet ? 150 : 46)) {
         eaten.add(i);
         streak++;
-        streakT = 1.5;
+        streakT = 2.0;
         streakPop = 0.3;
-        straw += streak >= 8 ? 3 : (streak >= 4 ? 2 : 1);
+        straw += streak >= 6 ? 3 : (streak >= 3 ? 2 : 1);
         _sparkle(level.coins[i]);
         _play('straw');
         _say('voice_straw');
@@ -1089,6 +1523,7 @@ class GeidiGame extends FlameGame {
   }
 
   void startLevel(int index) {
+    stopAllAudio();
     levelIndex = index % 3;
     level = buildLevel(levelIndex);
     hx = 120;
@@ -1548,145 +1983,16 @@ class GeidiGame extends FlameGame {
         Paint()..color = _darken(hc, 0.12));
   }
 
-  void _drawHero(Canvas c) {
-    final blink = invuln > 0 && (t * 12).floor() % 2 == 0;
-    final moving = vx.abs() > 8;
-    final air = !onGround;
-    final spd = (vx.abs() / 320).clamp(0.0, 1.6);
-    final phase = t * 10.5 * (moving ? (0.55 + spd) : 0.0);
-    final lean = moving ? 0.05 * spd * (facingRight ? 1 : 1) : 0.0;
-    final sway = moving ? math.sin(phase) * 5.2 : math.sin(t * 1.8) * 1.4;
-    final hemLift = air ? (vy < 0 ? 10.0 : 4.0) : 0.0;
-
-    c.save();
-    c.translate(hx, hy);
-    if (!facingRight) c.scale(-1, 1);
-    c.rotate(lean);
-    c.translate(0, moving ? math.sin(phase * 2) * 1.8 : 0.0);
-    final skin = Paint()..color = me.skin;
-    final robe = Paint()..color = me.robe;
-    final robeShade = Paint()..color = _darken(me.robe, 0.10);
-    final robeDeep = Paint()..color = _darken(me.robe, 0.20);
-    final sash = Paint()..color = me.sash;
-    final ink = Paint()..color = const Color(0xFF241A12);
-    final edge = Paint()..color = const Color(0xFF2A2018);
-
-    // legs: swing from the hip, with the knee folded on the forward stride
-    for (var i = 0; i < 2; i++) {
-      final back = i == 0;
-      final sw = moving
-          ? math.sin(phase + (back ? math.pi : 0)) * 0.92
-          : (air ? (back ? -0.42 : 0.30) : 0.0);
-      c.save();
-      c.translate(back ? -7 : 7, -26);
-      c.rotate(sw);
-      c.drawRect(Rect.fromCenter(center: const Offset(0, 12), width: 11, height: 26), edge);
-      c.drawRect(Rect.fromCenter(center: const Offset(0, 12), width: 9, height: 24),
-          Paint()..color = const Color(0xFF59422E));
-      // bare foot
-      c.drawRect(Rect.fromCenter(center: const Offset(1, 24), width: 13, height: 7),
-          Paint()..color = const Color(0xFF8A6238));
-      c.restore();
-    }
-
-    // galabeya: a flared cloth whose hem swings, trails behind him and lifts
-    // off the ground when he jumps
-    Path robePath(double g) {
-      final hem = -11.0 - hemLift + g;
-      final trail = moving ? -7.5 * spd : 0.0;
-      final s1 = sway + trail;
-      return Path()
-        ..moveTo(-13 - g + sway * 0.25, -56 + g)
-        ..lineTo(13 + g + sway * 0.25, -56 + g)
-        ..quadraticBezierTo(21 + g + s1 * 0.7, -30, 24 + g + s1 * 1.5, hem)
-        ..quadraticBezierTo(s1 * 0.8, hem + 3.5 + math.sin(phase * 1.0) * 1.6, -24 - g + s1 * 1.5, hem)
-        ..quadraticBezierTo(-21 - g + s1 * 0.7, -30, -13 - g + sway * 0.25, -56 + g)
-        ..close();
-    }
-
-    c.drawPath(robePath(2.2), edge);
-    c.drawPath(robePath(0), robe);
-    // cloth folds: two soft creases that travel with the swing
-    for (var i = 0; i < 2; i++) {
-      final fx = (i == 0 ? -7.0 : 7.0) + sway * 0.5;
-      c.drawPath(
-          Path()
-            ..moveTo(fx * 0.6, -50)
-            ..quadraticBezierTo(fx + sway * 0.6, -30, fx * 2.4 + sway, -9 - hemLift),
-          Paint()
-            ..color = robeShade.color
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 2.4);
-    }
-
-    // sash: the belt, plus two tails that stream as he moves and fly up on a jump
-    c.drawPath(
-        Path()
-          ..moveTo(-11, -33)
-          ..lineTo(11, -33)
-          ..lineTo(12, -23)
-          ..lineTo(-12, -23)
-          ..close(),
-        sash);
-    for (var i = 0; i < 2; i++) {
-      final w = math.sin(phase + i * 1.7) * (moving ? 5.0 : 2.0);
-      final lift = air ? (vy < 0 ? 16.0 : 8.0) : 0.0;
-      final len = 21.0 - lift * 0.35;
-      c.drawPath(
-          Path()
-            ..moveTo(-6 + i * 4, -23)
-            ..quadraticBezierTo(-12 + i * 5 + w, -23 + len * 0.55 - lift * 0.5,
-                -14 + i * 6 + w * 1.4, -23 + len - lift),
-          Paint()
-            ..color = me.sash
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = 5.0
-            ..strokeCap = StrokeCap.round);
-    }
-
-    // arms: swing opposite the legs, and lift a little when he is in the air
-    for (var i = 0; i < 2; i++) {
-      final back = i == 0;
-      final sw = moving
-          ? math.sin(phase + (back ? 0 : math.pi)) * 0.68
-          : (air ? (back ? -0.5 : 0.35) : 0.0);
-      c.save();
-      c.translate(back ? -14 : 14, -50);
-      c.rotate(sw + (back ? -0.12 : 0.12));
-      c.drawRect(Rect.fromCenter(center: const Offset(0, 12), width: 9, height: 26), edge);
-      c.drawRect(Rect.fromCenter(center: const Offset(0, 12), width: 7, height: 24), skin);
-      c.restore();
-    }
-
-    // head, with a small bob that follows the stride
-    final bob = moving ? math.sin(phase * 2) * 1.3 : 0.0;
-    c.drawCircle(Offset(0, -68 + bob), 14.6, edge);
-    c.drawCircle(Offset(0, -68 + bob), 13, skin);
-    if (!blink) {
-      c.drawCircle(Offset(-4.5, -70 + bob), 2.4, ink);
-      c.drawCircle(Offset(4.5, -70 + bob), 2.4, ink);
-    }
-    c.drawRect(Rect.fromCenter(center: Offset(0, -62 + bob), width: 15, height: 3.2), ink);
-
-    // taqibi cap and its band
-    c.drawCircle(Offset(0, -81 + bob), 14, edge);
-    c.drawCircle(Offset(0, -81 + bob), 12.5, robe);
-    c.drawRect(Rect.fromCenter(center: Offset(0, -88 + bob), width: 15, height: 6), robeDeep);
-
-    // hoe
-    c.save();
-    c.translate(13, -46);
-    c.rotate(swing > 0 ? (-0.9 + (0.34 - swing) * 4.2) : -0.35);
-    c.drawRect(Rect.fromCenter(center: const Offset(0, 17), width: 7, height: 60), edge);
-    c.drawRect(Rect.fromCenter(center: const Offset(0, 17), width: 5, height: 58),
-        Paint()..color = const Color(0xFF9E6B38));
-    c.drawRect(Rect.fromCenter(center: const Offset(6, -11), width: 21, height: 10), edge);
-    c.drawRect(Rect.fromCenter(center: const Offset(6, -11), width: 19, height: 8),
-        Paint()..color = const Color(0xFFB8BCC7));
-    c.restore();
-
-    c.restore();
-  }
+  void _drawHero(Canvas c) => drawGeidi(c,
+        me: me,
+        at: Offset(hx, hy),
+        t: t,
+        vx: vx,
+        vy: vy,
+        onGround: onGround,
+        facingRight: facingRight,
+        swing: swing,
+        blink: invuln > 0 && (t * 12).floor() % 2 == 0);
 
   void _drawHud(Canvas c, Size sz, Rect gr) {
     final band = _bandHeight(sz);
@@ -1731,8 +2037,8 @@ class GeidiGame extends FlameGame {
     _text(c, 'قش $straw', Offset(sz.width - pillW / 2 - 16, 18), 22, Colors.white,
         align: TextAlign.center, weight: FontWeight.w700, maxWidth: pillW);
     // straw streak: a gold x2 / x3 chip while he is picking straw up in a row
-    if (streak >= 4) {
-      final mul = streak >= 8 ? 3 : 2;
+    if (streak >= 3) {
+      final mul = streak >= 6 ? 3 : 2;
       final pop = 1.0 + streakPop * 2.0;
       const chipW = 46.0;
       final chip = RRect.fromRectAndRadius(
@@ -1919,4 +2225,174 @@ class _Btn {
 
 extension on Color {
   Paint toPaint() => Paint()..color = this;
+}
+
+
+// ------------------------------------------------------------ front door art
+class _HomeArt extends StatefulWidget {
+  const _HomeArt({required this.spec, required this.groundY});
+  final CharSpec spec;
+  final double groundY;
+  @override
+  State<_HomeArt> createState() => _HomeArtState();
+}
+
+class _HomeArtState extends State<_HomeArt> with SingleTickerProviderStateMixin {
+  late final AnimationController _c =
+      AnimationController(vsync: this, duration: const Duration(seconds: 10))..repeat();
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+        animation: _c,
+        builder: (_, __) => CustomPaint(
+          painter: _HomePainter(t: _c.value * 10.0, spec: widget.spec, groundY: widget.groundY),
+          size: Size.infinite,
+        ),
+      );
+}
+
+class _HomePainter extends CustomPainter {
+  _HomePainter({required this.t, required this.spec, required this.groundY});
+  final double t;
+  final CharSpec spec;
+  final double groundY;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    final sky = Rect.fromLTWH(0, 0, w, h);
+    canvas.drawRect(
+        sky,
+        Paint()
+          ..shader = const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFF2F79E0), Color(0xFF7FB6F2), Color(0xFFFFF0B8)],
+            stops: [0.0, 0.55, 1.0],
+          ).createShader(sky));
+
+    final sun = Offset(w * 0.78, h * 0.22);
+    canvas.drawCircle(sun, h * 0.15, Paint()..color = const Color(0x2EFFF6C0));
+    canvas.drawCircle(sun, h * 0.115, Paint()..color = const Color(0x55FFF6C0));
+    canvas.drawCircle(sun, h * 0.085, Paint()..color = const Color(0xFFFFF6D2));
+
+    canvas.drawCircle(Offset(w * 0.08, h * 0.73), w * 0.46, Paint()..color = fieldPal.hillA);
+    canvas.drawCircle(Offset(w * 0.64, h * 0.75), w * 0.42, Paint()..color = fieldPal.hillB);
+
+    final cloud = Paint()..color = const Color(0xE6FFFFFF);
+    for (final cld in [
+      [w * 0.17, groundY * 0.44, 0.9],
+      [w * 0.84, groundY * 0.34, 0.78],
+    ]) {
+      final cx = cld[0], cy = cld[1], cs = cld[2] * (w / 390).clamp(0.7, 2.4);
+      canvas.drawCircle(Offset(cx, cy), 26 * cs, cloud);
+      canvas.drawCircle(Offset(cx + 26 * cs, cy + 6 * cs), 20 * cs, cloud);
+      canvas.drawCircle(Offset(cx - 26 * cs, cy + 8 * cs), 17 * cs, cloud);
+      canvas.drawRect(Rect.fromLTWH(cx - 34 * cs, cy + 4 * cs, 70 * cs, 14 * cs), cloud);
+    }
+
+    _palm(canvas, w * 0.08, groundY + 6, h * 0.40, 1.0);
+    _palm(canvas, w * 0.93, groundY + 6, h * 0.46, 0.92);
+
+    final gy = groundY;
+    canvas.drawRect(Rect.fromLTWH(0, gy, w, h - gy), Paint()..color = fieldPal.soil);
+    canvas.drawRect(Rect.fromLTWH(0, gy + (h - gy) * 0.42, w, h), Paint()..color = fieldPal.soilDark);
+    canvas.drawRect(Rect.fromLTWH(0, gy - 12, w, 20), Paint()..color = fieldPal.grass);
+    final tuft = Paint()..color = fieldPal.grassDark;
+    for (var x = -10.0; x < w + 20; x += 34) {
+      canvas.drawPath(
+          Path()
+            ..moveTo(x, gy + 8)
+            ..lineTo(x + 17, gy - 22)
+            ..lineTo(x + 34, gy + 8)
+            ..close(),
+          tuft);
+    }
+
+    final scale = ((groundY - (h > w ? h * 0.24 : h * 0.42)) / 100).clamp(1.1, 2.3);
+    drawGeidi(canvas, me: spec, at: Offset(w * 0.5, gy + 4), t: t, hoeTilt: 0.45, scale: scale);
+  }
+
+  void _palm(Canvas c, double x, double baseY, double height, double sc) {
+    c.drawRect(Rect.fromLTWH(x - 11 * sc, baseY - height, 22 * sc, height),
+        Paint()..color = const Color(0xFF8A6134));
+    final frond = Paint()..color = fieldPal.frond;
+    for (var i = 0; i < 9; i++) {
+      final a = -math.pi / 2 + (i - 4) * 0.36;
+      final len = 96.0 * sc;
+      final tipX = x + math.cos(a) * len;
+      final tipY = baseY - height + math.sin(a) * len * 0.9;
+      c.drawPath(
+          Path()
+            ..moveTo(x, baseY - height)
+            ..quadraticBezierTo((x + tipX) / 2, (baseY - height + tipY) / 2 - 24 * sc, tipX, tipY)
+            ..quadraticBezierTo((x + tipX) / 2, (baseY - height + tipY) / 2 + 8 * sc, x, baseY - height),
+          frond);
+    }
+    c.drawCircle(Offset(x, baseY - height), 13 * sc, Paint()..color = const Color(0xFF6B4A28));
+  }
+
+  @override
+  bool shouldRepaint(covariant _HomePainter old) =>
+      old.t != t || old.spec != spec || old.groundY != groundY;
+}
+
+// ------------------------------------------------------------ pointer probe
+// A bare screen with two buttons: A is a plain ElevatedButton, B is built the
+// same way the front door's buttons are. Reached with ?probe=1, so one deploy
+// can answer "does any widget button work here" and "does ours work".
+class ProbePage extends StatefulWidget {
+  const ProbePage({super.key});
+  @override
+  State<ProbePage> createState() => _ProbePageState();
+}
+
+class _ProbePageState extends State<ProbePage> {
+  String _msg = 'nothing tapped';
+  @override
+  Widget build(BuildContext context) {
+    final ok = _msg != 'nothing tapped';
+    return Scaffold(
+      backgroundColor: ok ? const Color(0xFF1E6B2A) : const Color(0xFF101418),
+      body: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(_msg,
+                style: const TextStyle(
+                    color: Colors.white, fontSize: 34, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 36),
+            ElevatedButton(
+              onPressed: () => setState(() => _msg = 'A OK'),
+              child: const Padding(
+                padding: EdgeInsets.symmetric(horizontal: 40, vertical: 20),
+                child: Text('A', style: TextStyle(fontSize: 30)),
+              ),
+            ),
+            const SizedBox(height: 36),
+            Material(
+              color: const Color(0xFF2F6B34),
+              borderRadius: BorderRadius.circular(20),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(20),
+                onTap: () => setState(() => _msg = 'B OK'),
+                child: Container(
+                  height: 62,
+                  width: 220,
+                  alignment: Alignment.center,
+                  child: const Text('B',
+                      style: TextStyle(fontSize: 30, color: Color(0xFFF4FFE9))),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
