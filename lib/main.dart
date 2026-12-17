@@ -226,7 +226,7 @@ class GeidiGame extends FlameGame {
   double _bandHeight(Size sz) {
     final portrait = sz.height > sz.width;
     return portrait
-        ? (sz.height * 0.26).clamp(150.0, 260.0)
+        ? (sz.height * 0.22).clamp(150.0, 200.0)
         : (sz.height * 0.24).clamp(96.0, 170.0);
   }
 
@@ -243,14 +243,21 @@ class GeidiGame extends FlameGame {
 
   List<_Btn> _buttons(Size sz) {
     final band = _bandHeight(sz);
-    final cy = sz.height - band / 2;
-    final r = (band * 0.34).clamp(30.0, 62.0);
-    final pad = r * 0.55;
+    final trayTop = sz.height - band;
+    // Two buttons on each side. The radius is the largest that still leaves a
+    // gap between the pair and a margin to the screen edge, so the row stays
+    // even in portrait and in landscape.
+    const gap = 10.0, edge = 14.0;
+    var r = math.min(band * 0.40, (sz.width / 2 - 2 * edge - gap) / 4);
+    r = r.clamp(22.0, 58.0);
+    final cy = trayTop + band * 0.40;
+    final x1 = edge + r;
+    final x2 = edge + 3 * r + gap;
     return [
-      _Btn(Offset(pad + r, cy), r, _IconKind.left),
-      _Btn(Offset(pad + r * 3 + pad, cy), r, _IconKind.right),
-      _Btn(Offset(sz.width - pad - r * 3 - pad, cy), r, _IconKind.hoe),
-      _Btn(Offset(sz.width - pad - r, cy), r, _IconKind.jump),
+      _Btn(Offset(x1, cy), r, _IconKind.left),
+      _Btn(Offset(x2, cy), r, _IconKind.right),
+      _Btn(Offset(sz.width - x2, cy), r, _IconKind.hoe),
+      _Btn(Offset(sz.width - x1, cy), r, _IconKind.jump),
     ];
   }
 
@@ -637,10 +644,12 @@ class GeidiGame extends FlameGame {
           Paint()..color = filled ? const Color(0xFFE23B3B) : const Color(0x44FFFFFF));
     }
     // level label, top centre
-    _text(c, level.label, Offset(sz.width / 2, 16), 24, Colors.white,
-        align: TextAlign.center, weight: FontWeight.w700, maxWidth: sz.width * 0.5);
+    final pillW = math.min(120.0, sz.width * 0.26);
+    // level name on its own line under the hearts and the straw pill, so the
+    // two never collide and the name never wraps
+    _text(c, level.label, Offset(sz.width / 2, 52), 20, Colors.white,
+        align: TextAlign.center, weight: FontWeight.w700, maxWidth: sz.width - 28);
     // straw pill, top right
-    final pillW = math.min(150.0, sz.width * 0.3);
     final pill = RRect.fromRectAndRadius(
         Rect.fromLTWH(sz.width - pillW - 16, 12, pillW, 40), const Radius.circular(14));
     c.drawRRect(pill, Paint()..color = const Color(0xCC1E1B16));
@@ -662,16 +671,16 @@ class GeidiGame extends FlameGame {
       switch (b.kind) {
         case _IconKind.left:
           c.drawPath(Path()
-            ..moveTo(b.c.dx - rr * 0.30, b.c.dy - rr * 0.42)
-            ..lineTo(b.c.dx - rr * 0.30, b.c.dy + rr * 0.42)
-            ..lineTo(b.c.dx + rr * 0.36, b.c.dy)
+            ..moveTo(b.c.dx + rr * 0.26, b.c.dy - rr * 0.40)
+            ..lineTo(b.c.dx + rr * 0.26, b.c.dy + rr * 0.40)
+            ..lineTo(b.c.dx - rr * 0.34, b.c.dy)
             ..close(), icon);
           break;
         case _IconKind.right:
           c.drawPath(Path()
-            ..moveTo(b.c.dx + rr * 0.30, b.c.dy - rr * 0.42)
-            ..lineTo(b.c.dx + rr * 0.30, b.c.dy + rr * 0.42)
-            ..lineTo(b.c.dx - rr * 0.36, b.c.dy)
+            ..moveTo(b.c.dx - rr * 0.26, b.c.dy - rr * 0.40)
+            ..lineTo(b.c.dx - rr * 0.26, b.c.dy + rr * 0.40)
+            ..lineTo(b.c.dx + rr * 0.34, b.c.dy)
             ..close(), icon);
           break;
         case _IconKind.jump:
