@@ -67,7 +67,7 @@ func setup() -> void:
     var sub := Label.new()
     sub.text = "جعيدي في المزرعة"
     sub.add_theme_font_size_override("font_size", 32)
-    sub.position = Vector2(0, 226)
+    sub.position = Vector2(0, 208)
     sub.size = Vector2(1280, 50)
     sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     sub.modulate = Color(1, 1, 1, 0.85)
@@ -87,18 +87,18 @@ func setup() -> void:
     straw_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     pill.add_child(straw_label)
 
-    var play := _button(root, "العب", Vector2(490, 300), Vector2(300, 96), 44)
+    var play := _button(root, "العب", Vector2(490, 320), Vector2(300, 96), 44)
     play.pressed.connect(func() -> void: play_pressed.emit())
 
-    var chars := _button(root, "الشخصيات والمحل", Vector2(360, 420), Vector2(280, 76), 30)
+    var chars := _button(root, "الشخصيات والمحل", Vector2(360, 440), Vector2(280, 76), 30)
     chars.pressed.connect(func() -> void: characters_pressed.emit())
 
-    var levels := _button(root, "المراحل", Vector2(660, 420), Vector2(260, 76), 30)
+    var levels := _button(root, "المراحل", Vector2(660, 440), Vector2(260, 76), 30)
     levels.pressed.connect(func() -> void: levels_pressed.emit())
 
     equipped_label = Label.new()
     equipped_label.add_theme_font_size_override("font_size", 26)
-    equipped_label.position = Vector2(0, 520)
+    equipped_label.position = Vector2(0, 536)
     equipped_label.size = Vector2(1280, 40)
     equipped_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     equipped_label.modulate = Color(1, 1, 1, 0.8)
@@ -106,7 +106,7 @@ func setup() -> void:
 
     sub_level = Label.new()
     sub_level.add_theme_font_size_override("font_size", 26)
-    sub_level.position = Vector2(0, 258)
+    sub_level.position = Vector2(0, 264)
     sub_level.size = Vector2(1280, 40)
     sub_level.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     sub_level.modulate = Color(1, 1, 1, 0.9)
@@ -115,7 +115,7 @@ func setup() -> void:
     var hint := Label.new()
     hint.text = "اقفز، اضرب الحشرات بالشومة، ولم القش"
     hint.add_theme_font_size_override("font_size", 24)
-    hint.position = Vector2(0, 640)
+    hint.position = Vector2(0, 648)
     hint.size = Vector2(1280, 40)
     hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     hint.modulate = Color(1, 1, 1, 0.65)
@@ -128,4 +128,4 @@ func refresh() -> void:
     equipped_label.text = "لابس: %s" % str(ch["name"])
     var li := clampi(int(Save.level), 0, Levels.TOTAL - 1)
     var d := Levels.build(li)
-    sub_level.text = "%s   |   قش %d" % [str(d["name"]), Save.straw]
+    sub_level.text = "%s   |   مرحلة %d" % [str(d["name"]), li + 1]
