@@ -23,7 +23,26 @@ tags = """
 if 'apple-touch-icon-180' not in s:
     s = s.replace('</head>', tags + '  </head>', 1)
     open(p,'w',encoding='utf-8').write(s)
+overlay = """
+  <style>
+    #rotate-hint { display: none; }
+    @media (orientation: portrait) {
+      #rotate-hint {
+        display: flex; position: fixed; inset: 0; z-index: 9999;
+        align-items: center; justify-content: center; text-align: center;
+        background: #12233a; color: #fff; font: 700 22px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif;
+        padding: 28px; direction: rtl;
+      }
+      canvas { visibility: hidden; }
+    }
+  </style>
+  <div id="rotate-hint"><div>لف الموبايل أفقي<br><span style="font-weight:400;font-size:17px;opacity:.8">Rotate your phone to landscape</span></div></div>
+"""
+if 'rotate-hint' not in s:
+    s = s.replace('</body>', overlay + '</body>', 1)
+    open(p,'w',encoding='utf-8').write(s)
 print('head tags present' if 'apple-touch-icon-180' in s else 'HEAD TAGS FAILED')
+print('rotate hint present' if 'rotate-hint' in s else 'ROTATE HINT MISSING')
 PY
 cat > build/web/manifest.webmanifest <<'JSON'
 {
