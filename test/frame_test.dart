@@ -33,5 +33,15 @@ void main() {
     await tester.tap(find.text('الدكان'));
     await pumpFor(tester, 4);
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/4_shop.png'));
+
+    // a purchase end to end: 60 قش buys حمدي at 15, switches to him, keeps 45
+    g.straw = 60;
+    await pumpFor(tester, 2);
+    await tester.tap(find.text('حمدي الشاطر'));
+    await pumpFor(tester, 6);
+    expect(g.charIndex, 1);
+    expect(g.straw, 45);
+    expect(g.owns(1), isTrue);
+    await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/5_bought.png'));
   });
 }
