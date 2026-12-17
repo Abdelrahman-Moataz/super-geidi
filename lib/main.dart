@@ -34,6 +34,9 @@ class _GamePageState extends State<GamePage> {
   void initState() {
     super.initState();
     game = GeidiGame();
+    final q = Uri.base.queryParameters;
+    _selectOpen = q['sel'] == '1';
+    _shopOpen = q['shop'] == '1';
     _loadFont();
   }
 
@@ -59,6 +62,7 @@ class _GamePageState extends State<GamePage> {
   }
 
   bool _selectOpen = false;
+  bool _shopOpen = false;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -74,13 +78,20 @@ class _GamePageState extends State<GamePage> {
                 child: GameWidget(game: game),
               ),
             ),
-            if (!_selectOpen)
+            if (!_selectOpen && !_shopOpen)
               Positioned(
                 top: 96,
                 left: 14,
-                child: _roundButton('المراحل', () => setState(() => _selectOpen = true)),
+                child: Row(
+                  children: [
+                    _roundButton('المراحل', () => setState(() => _selectOpen = true)),
+                    const SizedBox(width: 8),
+                    _roundButton('الدكان', () => setState(() => _shopOpen = true)),
+                  ],
+                ),
               ),
             if (_selectOpen) _levelSelect(),
+            if (_shopOpen) _shop(),
           ],
         ),
       );
@@ -100,6 +111,123 @@ class _GamePageState extends State<GamePage> {
                     color: Color(0xFFFFF3D2),
                     fontWeight: FontWeight.w700)),
           ),
+        ),
+      );
+
+  Widget _shop() => Positioned.fill(
+        child: Directionality(
+          textDirection: TextDirection.rtl,
+          child: Container(
+            color: const Color(0xF20B0F14),
+            padding: const EdgeInsets.fromLTRB(18, 28, 18, 18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text('الدكان',
+                          style: TextStyle(
+                              fontFamily: 'Cairo',
+                              fontSize: 26,
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700)),
+                    ),
+                    _roundButton('رجوع', () => setState(() => _shopOpen = false)),
+                  ],
+                ),
+                const SizedBox(height: 14),
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF1E1B16),
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: const Color(0xFF3A3227)),
+                      ),
+                      child: Text('قش ${game.straw}',
+                          style: const TextStyle(
+                              fontFamily: 'Cairo',
+                              fontSize: 20,
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700)),
+                    ),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Text('بتجمع القش وانت ماشي في المراحل',
+                          style: TextStyle(
+                              fontFamily: 'Cairo',
+                              fontSize: 14,
+                              color: Color(0xFF8A7F6B))),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Expanded(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      children: [
+                        _shopCard('جعيدي', 'اللي معاك من الأول', 'معاك', true),
+                        const SizedBox(height: 10),
+                        _shopCard('حمدي الشاطر', 'بيجري أسرع من جعيدي', '15 قش', false),
+                        const SizedBox(height: 10),
+                        _shopCard('عم صابر', 'قلبه زيادة، بس أبطأ شوية', '40 قش', false),
+                        const SizedBox(height: 10),
+                        _shopCard('ست أمينة', 'شوطتها أطول، بتوصل أبعد', '80 قش', false),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+
+  Widget _shopCard(String name, String trait, String badge, bool owned) => Container(
+        width: double.infinity,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        decoration: BoxDecoration(
+          color: owned ? const Color(0xFF1C2A1A) : const Color(0xFF1A1712),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+              color: owned ? const Color(0xFF3E6B3A) : const Color(0xFF332C22)),
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(name,
+                      style: TextStyle(
+                          fontFamily: 'Cairo',
+                          fontSize: 19,
+                          color: owned ? const Color(0xFFFFF3D2) : const Color(0xFFE8DFC9),
+                          fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 2),
+                  Text(trait,
+                      style: const TextStyle(
+                          fontFamily: 'Cairo', fontSize: 14, color: Color(0xFF8A7F6B))),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: owned ? const Color(0xFF2F6B34) : const Color(0xFF2A251C),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(badge,
+                  style: TextStyle(
+                      fontFamily: 'Cairo',
+                      fontSize: 16,
+                      color: owned ? Colors.white : const Color(0xFFFFE7A8),
+                      fontWeight: FontWeight.w700)),
+            ),
+          ],
         ),
       );
 
@@ -249,6 +377,8 @@ class Level {
   final List<List<double>> water = []; // [x0,x1]
   final List<List<double>> platforms = []; // [x,y,w]
   final List<Offset> coins = [];
+  final List<Offset> crates = [];
+  final List<int> crateKind = [];
   final List<Offset> insects = [];
   double flagX = 0;
   double endX = 0;
@@ -291,6 +421,25 @@ Level buildLevel(int index) {
       cx += 100.0;
     }
   }
+  // crates: one on the opening stretch, then two on the later stretches, so a
+  // power-up is always reachable within the first few seconds of a level
+  var kindI = index;
+  void addCrate(double cx) {
+    lv.crates.add(Offset(cx, groundY - 150.0));
+    lv.crateKind.add(kindI % 4);
+    kindI++;
+  }
+
+  for (var i = 0; i < segments.length; i++) {
+    final s = segments[i];
+    if (i == 0) {
+      addCrate(250.0);
+    } else {
+      addCrate(s[0] + 170.0);
+      if (s[1] - s[0] > 520) addCrate(s[0] + 380.0);
+    }
+  }
+
   // a few insects patrolling each long segment
   for (final s in segments) {
     if (s[1] - s[0] < 400) continue;
@@ -298,6 +447,13 @@ Level buildLevel(int index) {
     lv.insects.add(Offset(s[0] + 180, groundY - 18));
   }
   return lv;
+}
+
+class _Pickup {
+  double x, y, vy;
+  final int kind;
+  bool dead = false;
+  _Pickup(this.x, this.y, this.vy, this.kind);
 }
 
 // ---------------------------------------------------------------- game
@@ -318,6 +474,11 @@ class GeidiGame extends FlameGame {
   // scene
   final Set<int> eaten = {};
   final Set<int> killed = {};
+  final Set<int> opened = {};
+  final Map<int, double> crateHit = {};
+  final List<_Pickup> pickups = [];
+  int powerKind = -1;
+  double powerT = 0;
   double camX = 0;
   bool finished = false;
   String banner = '';
@@ -326,6 +487,7 @@ class GeidiGame extends FlameGame {
   bool _autoWalk = false;
   final Map<String, AudioPlayer> _sfx = {};
   bool _audioReady = false;
+  static bool audioEnabled = true;
 
   static const double groundY = 560;
   static const double designW = 1280;
@@ -335,6 +497,7 @@ class GeidiGame extends FlameGame {
   Future<void> onLoad() async {
     _autoWalk = Uri.base.queryParameters['auto'] == '1';
     level = buildLevel(levelIndex);
+    if (!audioEnabled) return;
     for (final n in ['jump', 'hoe', 'straw', 'stomp', 'hurt', 'win']) {
       _sfx[n] = AudioPlayer()..setReleaseMode(ReleaseMode.stop);
     }
@@ -447,11 +610,22 @@ class GeidiGame extends FlameGame {
     if (swing > 0) swing -= dt;
 
     // horizontal
-    final speed = 320.0;
+    final bool honey = powerKind == 0 && powerT > 0;
+    final bool cane = powerKind == 2 && powerT > 0;
+    final bool beans = powerKind == 1 && powerT > 0;
+    final bool magnet = powerKind == 3 && powerT > 0;
+    final speed = honey ? 480.0 : 320.0;
     if (_autoWalk) {
       right = true;
       // hop continuously so the capture clears the canals instead of falling in
       jumpHeld = onGround && (t * 3).floor() % 2 == 0;
+      for (var ci = 0; ci < level.crates.length; ci++) {
+        final cr = level.crates[ci];
+        if (opened.contains(ci)) continue;
+        if ((cr.dx - hx).abs() < 110) {
+          attackHeld = (t * 4).floor() % 2 == 0;
+        }
+      }
     }
     vx = (left ? -speed : 0) + (right ? speed : 0);
     if (vx != 0) facingRight = vx > 0;
@@ -461,7 +635,7 @@ class GeidiGame extends FlameGame {
     if (onGround) coyote = 0.1; else if (coyote > 0) coyote -= dt;
     if (jumpHeld && !prevJump) jumpBuf = 0.12; else if (jumpBuf > 0) jumpBuf -= dt;
     if (jumpBuf > 0 && coyote > 0) {
-      vy = -780;
+      vy = cane ? -960 : -780;
       onGround = false;
       coyote = 0;
       jumpBuf = 0;
@@ -470,7 +644,7 @@ class GeidiGame extends FlameGame {
     }
     if (attackHeld && !prevAttack && swingCd <= 0) {
       swing = 0.34;
-      swingCd = 0.5;
+      swingCd = beans ? 0.26 : 0.5;
       _play('hoe');
       _say('voice_attack');
     }
@@ -508,11 +682,62 @@ class GeidiGame extends FlameGame {
     // coins
     for (var i = 0; i < level.coins.length; i++) {
       if (eaten.contains(i)) continue;
-      if ((level.coins[i] - Offset(hx, hy - 34)).distance < 46) {
+      if ((level.coins[i] - Offset(hx, hy - 34)).distance < (magnet ? 150 : 46)) {
         eaten.add(i);
         straw++;
         _play('straw');
         _say('voice_straw');
+      }
+    }
+
+    // crates: hit from below with the head, or swung open with the hoe
+    for (var i = 0; i < level.crates.length; i++) {
+      if (opened.contains(i)) continue;
+      final cr = level.crates[i];
+      final dx = (hx - cr.dx).abs();
+      final headY = hy - 78;
+      final headHit = vy < 0 && dx < 42 && headY < cr.dy + 28 && headY > cr.dy - 14;
+      final hoeHit = swing > 0.16 &&
+          dx < (beans ? 118 : 82) &&
+          (hy - 34 - cr.dy).abs() < (beans ? 150 : 132);
+      if (headHit || hoeHit) {
+        opened.add(i);
+        crateHit[i] = 0.5;
+        pickups.add(_Pickup(cr.dx, cr.dy - 24, -300, level.crateKind[i]));
+        if (headHit) vy = 40;
+        _play('stomp');
+      }
+    }
+    for (final k in crateHit.keys.toList()) {
+      final v = crateHit[k]! - dt;
+      if (v <= 0) {
+        crateHit.remove(k);
+      } else {
+        crateHit[k] = v;
+      }
+    }
+
+    // power-ups: fall out of the crate, land, and are picked up on touch
+    for (final pk in pickups) {
+      pk.vy += 1500 * dt;
+      pk.y += pk.vy * dt;
+      if (pk.y > groundY - 30) {
+        pk.y = groundY - 30;
+        pk.vy = 0;
+      }
+      if ((Offset(pk.x, pk.y) - Offset(hx, hy - 34)).distance < 54) {
+        powerKind = pk.kind;
+        powerT = 12;
+        pk.dead = true;
+        _play('win');
+      }
+    }
+    pickups.removeWhere((pk) => pk.dead);
+    if (powerT > 0) {
+      powerT -= dt;
+      if (powerT <= 0) {
+        powerT = 0;
+        powerKind = -1;
       }
     }
 
@@ -536,7 +761,9 @@ class GeidiGame extends FlameGame {
           _hurt();
         }
       }
-      if (swing > 0.05 && (ins - Offset(hx + (facingRight ? 46 : -46), hy - 34)).distance < 52) {
+      if (swing > 0.05 &&
+          (ins - Offset(hx + (facingRight ? 46 : -46), hy - 34)).distance <
+              (beans ? 108 : 52)) {
         if (!killed.contains(i)) {
           killed.add(i);
           _play('stomp');
@@ -590,13 +817,20 @@ class GeidiGame extends FlameGame {
     _play('hurt');
     if (hearts <= 0) {
       hearts = 3;
-      straw = 0;
       eaten.clear();
       killed.clear();
       hx = 120;
       hy = groundY;
       vy = 0;
     }
+  }
+
+  // verification hook: opens a crate through the same path a real hit takes
+  void debugHitCrate(int i) {
+    if (i < 0 || i >= level.crates.length || opened.contains(i)) return;
+    opened.add(i);
+    crateHit[i] = 0.5;
+    pickups.add(_Pickup(level.crates[i].dx, level.crates[i].dy - 24, -300, level.crateKind[i]));
   }
 
   void startLevel(int index) {
@@ -607,9 +841,13 @@ class GeidiGame extends FlameGame {
     vx = 0;
     vy = 0;
     hearts = 3;
-    straw = 0;
     eaten.clear();
     killed.clear();
+    opened.clear();
+    crateHit.clear();
+    pickups.clear();
+    powerKind = -1;
+    powerT = 0;
     camX = 0;
     finished = false;
     banner = '';
@@ -624,7 +862,11 @@ class GeidiGame extends FlameGame {
     level = buildLevel(levelIndex);
     eaten.clear();
     killed.clear();
-    straw = 0;
+    opened.clear();
+    crateHit.clear();
+    pickups.clear();
+    powerKind = -1;
+    powerT = 0;
     hx = 120;
     hy = groundY;
     vy = 0;
@@ -654,6 +896,7 @@ class GeidiGame extends FlameGame {
     canvas.restore();
 
     _drawHud(canvas, sz, gr);
+    _drawPowerHud(canvas, sz);
   }
 
   void _drawScene(Canvas c, double camY) {
@@ -716,6 +959,58 @@ class GeidiGame extends FlameGame {
       c.drawRect(Rect.fromLTWH(px - pw / 2, py - 16, pw, 32), Paint()..color = p.platform);
       c.drawRect(Rect.fromLTWH(px - pw / 2, py - 22, pw, 8),
           Paint()..color = const Color(0xFFFFE28A));
+    }
+
+    // crates
+    for (var i = 0; i < level.crates.length; i++) {
+      final cr = level.crates[i];
+      if (cr.dx < camX - 140 || cr.dx > camX + designW + 140) continue;
+      final isOpen = opened.contains(i);
+      final sh = crateHit[i] ?? 0.0;
+      final ox = sh > 0 ? math.sin(sh * 60) * 7 : 0.0;
+      final r = Rect.fromCenter(center: Offset(cr.dx + ox, cr.dy), width: 78, height: 62);
+      if (!isOpen) {
+        c.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(9)),
+            Paint()..color = const Color(0xFF8A5A2B));
+        c.drawRRect(RRect.fromRectAndRadius(r.deflate(5), const Radius.circular(7)),
+            Paint()..color = const Color(0xFFC68C4A));
+        c.drawRect(Rect.fromLTWH(r.left + 5, r.top + 11, r.width - 10, 7),
+            Paint()..color = const Color(0xFF9A6631));
+        c.drawRect(Rect.fromLTWH(r.left + 5, r.bottom - 18, r.width - 10, 7),
+            Paint()..color = const Color(0xFF9A6631));
+        c.drawRect(Rect.fromLTWH(r.center.dx - 3.5, r.top + 5, 7, r.height - 10),
+            Paint()..color = const Color(0xFF9A6631));
+        c.drawCircle(Offset(r.center.dx, r.center.dy), 8,
+            Paint()..color = const Color(0xFFFFE7A8));
+      } else {
+        c.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(9)),
+            Paint()..color = const Color(0xFF6B4423));
+        c.drawRRect(RRect.fromRectAndRadius(r.deflate(5), const Radius.circular(7)),
+            Paint()..color = const Color(0xFF2E1D10));
+        if (sh > 0) {
+          c.drawCircle(
+              Offset(cr.dx, cr.dy),
+              34 + (0.5 - sh) * 70,
+              Paint()
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = 5
+                ..color = const Color(0xFFFFE7A8).withValues(alpha: sh * 2));
+        }
+      }
+    }
+
+    // power-up pickups
+    for (final pk in pickups) {
+      final pw = _pwColor(pk.kind);
+      c.drawCircle(Offset(pk.x, pk.y), 26,
+          Paint()..color = pw.withValues(alpha: 0.28));
+      c.drawCircle(Offset(pk.x, pk.y), 19, Paint()..color = pw);
+      c.drawCircle(Offset(pk.x, pk.y), 19,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3
+            ..color = const Color(0xFFFFF3D2));
+      _pwIcon(c, pk.kind, Offset(pk.x, pk.y));
     }
 
     // coins
@@ -1132,6 +1427,57 @@ class GeidiGame extends FlameGame {
       _text(c, 'المرحلة اللي بعدها...', Offset(sz.width / 2, gr.center.dy + 12), 18,
           const Color(0xCCFFFFFF), align: TextAlign.center, maxWidth: 300);
     }
+  }
+
+  static Color _pwColor(int k) => const [
+        Color(0xFFE8A33D), // honey
+        Color(0xFF9A6A3A), // beans
+        Color(0xFF4FA24A), // cane
+        Color(0xFF3D7FD6), // magnet
+      ][k];
+
+  static String _pwName(int k) => const ['عسل', 'فول', 'قصب', 'مغناطيس'][k];
+
+  void _pwIcon(Canvas c, int k, Offset o) {
+    final ink = Paint()..color = const Color(0xFF1A1208);
+    switch (k) {
+      case 0: // honey pot
+        c.drawRect(Rect.fromCenter(center: o.translate(0, 3), width: 14, height: 16), ink);
+        c.drawRect(Rect.fromCenter(center: o.translate(0, -6), width: 18, height: 5), ink);
+        break;
+      case 1: // bowl of beans
+        c.drawArc(Rect.fromCircle(center: o, radius: 10), 0, math.pi, true, ink);
+        c.drawCircle(o.translate(-3, -3), 2.6, ink);
+        c.drawCircle(o.translate(3, -3), 2.6, ink);
+        break;
+      case 2: // sugar cane
+        c.drawRect(Rect.fromCenter(center: o, width: 7, height: 22), ink);
+        c.drawRect(Rect.fromCenter(center: o.translate(0, -3), width: 13, height: 3), ink);
+        break;
+      default: // horseshoe magnet
+        c.drawArc(Rect.fromCircle(center: o, radius: 9), math.pi, math.pi,
+            false, Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 6
+              ..color = const Color(0xFF1A1208));
+        c.drawRect(Rect.fromCenter(center: o.translate(-9, 4), width: 6, height: 8), ink);
+        c.drawRect(Rect.fromCenter(center: o.translate(9, 4), width: 6, height: 8), ink);
+    }
+  }
+
+  void _drawPowerHud(Canvas c, Size sz) {
+    if (powerT <= 0) return;
+    final w = 150.0;
+    final r = RRect.fromRectAndRadius(
+        Rect.fromLTWH(sz.width - w - 16, 82, w, 40), const Radius.circular(14));
+    c.drawRRect(r, Paint()..color = const Color(0xCC1E1B16));
+    c.drawCircle(Offset(sz.width - 38, 102), 13, Paint()..color = _pwColor(powerKind));
+    _pwIcon(c, powerKind, Offset(sz.width - 38, 102));
+    _text(c, '${_pwName(powerKind)} ${powerT.ceil()}', Offset(sz.width - 102, 90), 18,
+        Colors.white,
+        align: TextAlign.center,
+        weight: FontWeight.w700,
+        maxWidth: 104);
   }
 
   void _text(Canvas c, String s, Offset at, double size, Color color,
