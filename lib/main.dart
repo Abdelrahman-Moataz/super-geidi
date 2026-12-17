@@ -18,7 +18,9 @@ class GeidiApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
         debugShowCheckedModeBanner: false,
         title: 'سوبر جعيدي',
-        home: (Uri.base.queryParameters['cmp'] ?? '0') == '1'
+        home: (Uri.base.queryParameters['dir'] ?? '') != ''
+            ? DirPage(dir: int.tryParse(Uri.base.queryParameters['dir'] ?? '0') ?? 0)
+            : (Uri.base.queryParameters['cmp'] ?? '0') == '1'
             ? const ComparePage()
             : (Uri.base.queryParameters['roster'] ?? '0') == '1'
             ? const RosterPage()
@@ -3056,6 +3058,7 @@ void drawHeroReal(
   bool facingRight = true,
   double swing = -1,
   double scale = 1,
+  int style = 0, // 0 ink cartoon, 1 painted, 2 depth shaded
 }) {
   final moving = vx.abs() > 8;
   final spd = (vx.abs() / 320).clamp(0.0, 1.6);
@@ -3080,6 +3083,42 @@ void drawHeroReal(
     ..color = me.skin
     ..style = PaintingStyle.stroke
     ..strokeCap = StrokeCap.round;
+
+  // the three directions differ in how the shape is lit and outlined, not in
+  // what the shape is
+  Paint clothOf(Color base) {
+    if (style == 1) {
+      return Paint()
+        ..shader = ui.Gradient.linear(const Offset(-16, -78), const Offset(18, -10), [
+          Color.lerp(base, const Color(0xFFFFFFFF), 0.18)!,
+          base,
+          _shade(base, 0.34),
+        ], [
+          0.0,
+          0.48,
+          1.0
+        ]);
+    }
+    if (style == 2) {
+      return Paint()
+        ..shader = ui.Gradient.linear(const Offset(-18, -84), const Offset(16, -6), [
+          Color.lerp(base, const Color(0xFFFFFFFF), 0.36)!,
+          base,
+          _shade(base, 0.20),
+        ], [
+          0.0,
+          0.40,
+          1.0
+        ]);
+    }
+    return Paint()..color = base;
+  }
+
+  Paint edgeOf(double w) => Paint()
+    ..color = const Color(0xFF241A10)
+    ..style = PaintingStyle.stroke
+    ..strokeWidth = style == 0 ? w * 1.7 : (style == 1 ? 0.0 : 1.2)
+    ..strokeJoin = StrokeJoin.round;
 
   c.save();
   c.translate(at.dx, at.dy);
@@ -3114,16 +3153,11 @@ void drawHeroReal(
       ..lineTo(ankle.dx - 3.0, ankle.dy)
       ..quadraticBezierTo(knee.dx - 4.2, knee.dy, hip.dx - 5.0, hip.dy)
       ..close();
-    c.drawPath(legPath,
-        Paint()..color = back ? const Color(0xFF3E2C1C) : const Color(0xFF6B4E32));
-    c.drawPath(legPath,
-        Paint()
-          ..color = const Color(0xFF241A10)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.6);
+    final legCol = back ? const Color(0xFF3E2C1C) : const Color(0xFF6B4E32);
+    c.drawPath(legPath, clothOf(legCol));
+    c.drawPath(legPath, edgeOf(2.6));
     // the knee, so the bend is legible
-    c.drawCircle(Offset(knee.dx, knee.dy), 4.4,
-        Paint()..color = back ? const Color(0xFF3E2C1C) : const Color(0xFF6B4E32));
+    c.drawCircle(Offset(knee.dx, knee.dy), 4.4, clothOf(legCol));
     // foot: sole plus the toes, flat on the ground
     final fy = ankle.dy;
     if (me.feet == 2) {
@@ -3158,7 +3192,25 @@ void drawHeroReal(
     ..quadraticBezierTo(-11, -62 + bob, -15, -74 + bob)
     ..close();
   c.drawPath(body, Paint()..color = const Color(0xFF2C2016)); // outline
-  c.drawPath(body.shift(const Offset(0, 0)), robe);
+  c.drawPath(body, clothOf(me.robe));
+  if (style == 0) {
+    c.drawPath(body, edgeOf(4.2)); // a drawn ink line around the cloth
+  } else if (style == 1) {
+    // painted: no line at all, the form is carried by the shading
+  } else {
+    c.drawPath(body, edgeOf(1.4));
+    // rim light down the lit edge
+    c.drawPath(
+        Path()
+          ..moveTo(-14, -73 + bob)
+          ..quadraticBezierTo(-11, -60 + bob, -9.6, -50 + bob)
+          ..quadraticBezierTo(-15, -34, -19 + swayX, hemY),
+        Paint()
+          ..color = const Color(0x66FFFFFF)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.4
+          ..strokeCap = StrokeCap.round);
+  }
   // light from the upper left: the right half of the cloth sits in shade
   c.save();
   c.clipPath(body);
@@ -3298,6 +3350,14 @@ void drawHeroReal(
         ..lineTo(1.4, -87.4 + bob)
         ..close(),
       Paint()..color = _shade(me.skin, 0.22));
+  if (style == 1) {
+    // a soft shadow on the shaded side of the face
+    c.drawPath(
+        Path()
+          ..addOval(Rect.fromCenter(center: Offset(4.5, -92 + bob), width: 14, height: 22)),
+        Paint()..color = const Color(0x1A000000));
+    c.drawCircle(Offset(-3.4, -95.4 + bob), 2.6, Paint()..color = const Color(0x33FFFFFF));
+  }
   // moustache with a shape, and the mouth under it
   c.drawPath(
       Path()
@@ -3384,6 +3444,24 @@ void drawHeroReal(
     c.drawRect(Rect.fromLTWH(-11, -106 + bob, 22, 13),
         Paint()..color = const Color(0xFFA8332B));
     c.drawCircle(Offset(6, -114 + bob), 3.2, Paint()..color = const Color(0xFF2A2018));
+  }
+
+  // per direction finishing: the ink version gets a line on the head too, the
+  // painted one gets soft shadow and light with no line anywhere
+  if (style == 0) {
+    c.drawCircle(Offset(0, -92 + bob), 12.0, edgeOf(2.6));
+  } else if (style == 1) {
+    c.save();
+    c.clipPath(body);
+    c.drawOval(Rect.fromCenter(center: Offset(12, -42 + bob), width: 42, height: 62),
+        Paint()..color = const Color(0x26000000));
+    c.drawOval(Rect.fromCenter(center: Offset(-13, -62 + bob), width: 24, height: 30),
+        Paint()..color = const Color(0x26FFFFFF));
+    c.restore();
+    c.drawOval(Rect.fromCenter(center: Offset(0, -83 + bob), width: 17, height: 7),
+        Paint()..color = const Color(0x2A000000));
+    c.drawOval(Rect.fromCenter(center: Offset(-5, -95 + bob), width: 7, height: 9),
+        Paint()..color = const Color(0x1FFFFFFF));
   }
 
   c.restore();
@@ -3491,4 +3569,135 @@ class _ComparePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _ComparePainter old) => old.t != t || old.font != font;
+}
+
+// ------------------------------------------------------- three directions
+// ?dir=1 ink cartoon, ?dir=2 painted, ?dir=3 depth shaded, ?dir=0 all three
+// on one sheet. Each panel shows the character full size, the same at the size
+// he appears in the level, and the old drawing at level size for reference.
+class DirPage extends StatefulWidget {
+  const DirPage({super.key, required this.dir});
+  final int dir;
+  @override
+  State<DirPage> createState() => _DirPageState();
+}
+
+class _DirPageState extends State<DirPage> with SingleTickerProviderStateMixin {
+  late final AnimationController _c =
+      AnimationController(vsync: this, duration: const Duration(seconds: 4))
+        ..repeat();
+  bool _font = false;
+  @override
+  void initState() {
+    super.initState();
+    _loadFont();
+  }
+
+  Future<void> _loadFont() async {
+    final loader = FontLoader('Cairo')
+      ..addFont(rootBundle.load('assets/fonts/Cairo.ttf'));
+    await loader.load();
+    if (mounted) setState(() => _font = true);
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        backgroundColor: const Color(0xFF14200F),
+        body: Directionality(
+          textDirection: TextDirection.rtl,
+          child: AnimatedBuilder(
+            animation: _c,
+            builder: (_, __) => CustomPaint(
+              size: Size.infinite,
+              painter: _DirPainter(
+                  t: _c.value * 4, dir: widget.dir, font: _font),
+            ),
+          ),
+        ),
+      );
+}
+
+class _DirPainter extends CustomPainter {
+  _DirPainter({required this.t, required this.dir, required this.font});
+  final double t;
+  final int dir;
+  final bool font;
+
+  static const _names = ['أ — كرتون مرسوم', 'ب — مرسوم شبه واقعي', 'ج — ستايل متدرج'];
+
+  void _label(Canvas c, String text, Offset at, double size, {Color col = Colors.white}) {
+    final tp = TextPainter(
+      text: TextSpan(
+          text: text,
+          style: TextStyle(
+              fontFamily: font ? 'Cairo' : null,
+              color: col,
+              fontSize: size,
+              fontWeight: FontWeight.w800)),
+      textDirection: TextDirection.rtl,
+    )..layout();
+    tp.paint(c, at - Offset(tp.width / 2, tp.height / 2));
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width, h = size.height;
+    canvas.drawRect(Offset.zero & size, Paint()..color = const Color(0xFF14200F));
+
+    final rows = dir == 0 ? 3 : 1;
+    for (var r = 0; r < rows; r++) {
+      final style = dir == 0 ? r : dir - 1;
+      final top = h * r / rows;
+      final rowH = h / rows;
+      final groundY = top + rowH * 0.86;
+
+      // the field strip this character stands on, so the level-size test is fair
+      final strip = Rect.fromLTWH(0, groundY, w, rowH * 0.14);
+      canvas.drawRect(strip, Paint()..color = fieldPal.soil);
+      canvas.drawRect(Rect.fromLTWH(0, groundY - 6, w, 10),
+          Paint()..color = fieldPal.grass);
+
+      _label(canvas, _names[style], Offset(w * 0.5, top + rowH * 0.10),
+          rows == 3 ? 17 : 24, col: const Color(0xFFFFE7A8));
+
+      // full size
+      drawHeroReal(canvas,
+          me: cast[0],
+          at: Offset(w * 0.20, groundY),
+          t: t,
+          vx: 40,
+          style: style,
+          scale: rowH / 260);
+      _label(canvas, 'حجم كبير', Offset(w * 0.20, groundY + rowH * 0.09), 13,
+          col: const Color(0xFFB9AE99));
+
+      // at level size
+      final levelScale = rowH / 520;
+      drawHeroReal(canvas,
+          me: cast[0],
+          at: Offset(w * 0.52, groundY),
+          t: t,
+          vx: 40,
+          style: style,
+          scale: levelScale);
+      _label(canvas, 'حجم اللعبة', Offset(w * 0.52, groundY + rowH * 0.09), 13,
+          col: const Color(0xFFB9AE99));
+
+      // the old drawing at the same size
+      drawGeidi(canvas,
+          me: cast[0], at: Offset(w * 0.80, groundY), t: t, hoeTilt: -0.3, scale: levelScale);
+      _label(canvas, 'القديم', Offset(w * 0.80, groundY + rowH * 0.09), 13,
+          col: const Color(0xFFB9AE99));
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _DirPainter old) =>
+      old.t != t || old.dir != dir || old.font != font;
 }
