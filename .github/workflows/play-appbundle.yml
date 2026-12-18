@@ -1,0 +1,67 @@
+name: Play app bundle
+
+# Builds the signed Android App Bundle that goes to Google Play.
+# The upload keystore lives in the repository secrets KEYSTORE_BASE64,
+# KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD, and is written to
+# android/app/upload-keystore.jks only for the length of the build.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: versionName for this bundle
+        required: true
+        default: "1.0.7"
+      version_code:
+        description: versionCode for this bundle
+        required: true
+        default: "8"
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    name: Signed app bundle
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.50.2"
+
+      - name: Restore the upload keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > android/app/upload-keystore.jks
+          printf 'storeFile=upload-keystore.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+            "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > android/key.properties
+
+      - name: Install packages
+        run: flutter pub get
+
+      - name: Build the app bundle
+        run: |
+          flutter build appbundle --release \
+            --build-name "${{ inputs.version_name }}" \
+            --build-number "${{ inputs.version_code }}"
+
+      - name: Show the signing certificate
+        run: keytool -printcert -jarfile build/app/outputs/bundle/release/app-release.aab | head -12
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: super-geidi-aab
+          path: build/app/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
