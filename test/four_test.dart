@@ -59,7 +59,7 @@ void main() {
     print('OPENED-BY-SWING=${g.opened.contains(0)}');
     expect(g.opened.contains(0), isFalse);
     // now jump into it
-    g.vy = -700;
+    g.vy = -700.0;
     g.onGround = false;
     await frames(tester, 20);
     print('OPENED-BY-JUMP=${g.opened.contains(0)}');
