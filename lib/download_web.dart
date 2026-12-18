@@ -9,6 +9,8 @@ void openApk() {
   const url = 'https://github.com/Abdelrahman-Moataz/super-geidi/releases/'
       'download/latest-apk/supergeidi.apk';
   try {
-    _open(url, '_blank');
+    // same tab: the browser starts the download and keeps the game on screen,
+    // where a new tab would open blank and sit there
+    _open(url, '_self');
   } catch (_) {}
 }
