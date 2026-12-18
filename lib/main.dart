@@ -2343,7 +2343,10 @@ class GeidiGame extends FlameGame {
     // scene simply carries on underneath them
     final viewH =
         (sz.height - insetBottom - _bandHeight(sz)) / _scaleFor(sz);
-    final groundFrac = sz.height > sz.width ? 0.76 : 0.84;
+    // landscape: the ground sits a little higher than it used to, because the
+    // controls now cover the bottom of the screen and a canal cut below the
+    // grass line has to stay in view to be a canal he can judge
+    final groundFrac = sz.height > sz.width ? 0.76 : 0.72;
     return groundY - viewH * groundFrac;
   }
 
@@ -3102,7 +3105,10 @@ class GeidiGame extends FlameGame {
     for (final wtr in level.water) {
       final x0 = wtr[0], x1 = wtr[1], w = x1 - x0;
       if (x1 < _viewX - 100 || x0 > _viewX + _viewW + 100) continue;
-      const lip = groundY + 26;
+      // the water surface sits a little ABOVE the grass line, so the canal
+      // reads as a notch cut out of the ground with water in it rather than as
+      // a dark slot below the grass, most of which the controls would cover
+      const lip = groundY - 14;
       // The canal has to be obvious from a standing start, because the whole of
       // this land is the jump over it. So: a cut you can see the sides of, a
       // water surface brighter than anything else on the ground, depth that
@@ -3117,22 +3123,26 @@ class GeidiGame extends FlameGame {
           Paint()..color = const Color(0xFF9A6E3F));
       c.drawRect(Rect.fromLTWH(x1 - 18, groundY - 6, 18, 5),
           Paint()..color = const Color(0xFF9A6E3F));
+      // The bright part of the water has to survive the framing: the control
+      // band covers the bottom of the screen, so the first 50 px under the
+      // grass line are the part he actually sees.
       final waterRect = Rect.fromLTWH(x0 + 18, lip, w - 36, 334);
       c.drawRect(
           waterRect,
           Paint()
             ..shader = ui.Gradient.linear(
-                Offset(0, lip), Offset(0, lip + 220), [
+                Offset(0, lip), Offset(0, lip + 200), [
               p.waterTop,
+              const Color(0xFF6FC7E4),
               p.water,
               const Color(0xFF123A52),
-            ], [0.0, 0.35, 1.0]));
-      c.drawRect(Rect.fromLTWH(x0 + 18, lip, w - 36, 4),
-          Paint()..color = const Color(0xFFE6F7FF));
+            ], [0.0, 0.16, 0.5, 1.0]));
+      c.drawRect(Rect.fromLTWH(x0 + 18, lip, w - 36, 6),
+          Paint()..color = const Color(0xFFF2FCFF));
       for (var i = 0; i < 3; i++) {
         final dx = x0 + 26 + i * ((w - 52) / 3);
-        c.drawRect(Rect.fromLTWH(dx, lip + 12, (w - 52) / 5, 3),
-            Paint()..color = const Color(0x88FFFFFF));
+        c.drawRect(Rect.fromLTWH(dx, lip + 16, (w - 52) / 5, 4),
+            Paint()..color = const Color(0xAAFFFFFF));
       }
       c.drawRect(Rect.fromLTWH(x0 - 16, groundY - 8, 34, 16),
           Paint()..color = p.grass);
