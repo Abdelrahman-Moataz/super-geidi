@@ -33,6 +33,7 @@ class Save {
   static const String _kMusic = 'sg.audio';
   static const String _kDone2 = 'sg.done2';
   static const String _kDone3 = 'sg.done3';
+  static const String _kDone4 = 'sg.done4';
   static const String _kVer = 'sg.ver';
 
   /// The shape of the file. Bumped whenever a key changes meaning, so an old
@@ -52,6 +53,7 @@ class Save {
   static int doneMask = 0; // one bit per finished level in the field
   static int done2Mask = 0; // one bit per finished level in الترعة
   static int done3Mask = 0; // one bit per finished level in الجرن
+  static int done4Mask = 0; // one bit per finished level in النخل
   static bool musicOn = true; // the sound switch, remembered
   static bool loaded = false;
   static bool _dirty = false; // something changed since the last flush
@@ -60,7 +62,11 @@ class Save {
   /// How many of this land's levels may be opened: one more than he has
   /// finished. The harness never loads the save, so there it stays wide open.
   static int openCountFor(int land) =>
-      _openFrom(land == 0 ? doneMask : (land == 1 ? done2Mask : done3Mask));
+      _openFrom(land == 0
+          ? doneMask
+          : (land == 1
+              ? done2Mask
+              : (land == 2 ? done3Mask : done4Mask)));
 
   static int _openFrom(int mask) {
     if (!loaded) return fieldLevelCount;
@@ -79,6 +85,9 @@ class Save {
   /// الجرن opens once he has finished the three levels of الترعة
   static bool get granOpen => !loaded || done2Mask & 7 == 7;
 
+  /// النخل opens once he has finished the three levels of الجرن
+  static bool get nakhlOpen => !loaded || done3Mask & 7 == 7;
+
   static bool _owns(int i) => (ownedMask & (1 << i)) != 0;
 
   static Future<void> load() async {
@@ -94,12 +103,14 @@ class Save {
       musicOn = _p!.getBool(_kMusic) ?? true;
       done2Mask = _p!.getInt(_kDone2) ?? 0;
       done3Mask = _p!.getInt(_kDone3) ?? 0;
+      done4Mask = _p!.getInt(_kDone4) ?? 0;
       version = _p!.getInt(_kVer) ?? 1;
       if (straw < 0) straw = 0;
       ownedMask |= 1;
       doneMask &= _landBits;
       done2Mask &= _landBits;
       done3Mask &= _landBits;
+      done4Mask &= _landBits;
       if (version < saveVersion) {
         // nothing to move yet: version 1 only ever wrote the field mask, and
         // the canal mask it did not write reads as empty, which is correct
@@ -123,6 +134,7 @@ class Save {
       int? done,
       int? done2,
       int? done3,
+      int? done4,
       bool? music}) {
     if (straw != null) Save.straw = straw < 0 ? 0 : straw;
     if (owned != null) Save.ownedMask = owned | 1;
@@ -130,6 +142,7 @@ class Save {
     if (done != null) Save.doneMask = done;
     if (done2 != null) Save.done2Mask = done2;
     if (done3 != null) Save.done3Mask = done3;
+    if (done4 != null) Save.done4Mask = done4;
     if (music != null) Save.musicOn = music;
     _dirty = true;
   }
@@ -148,6 +161,7 @@ class Save {
       await p.setInt(_kDone, Save.doneMask);
       await p.setInt(_kDone2, Save.done2Mask);
       await p.setInt(_kDone3, Save.done3Mask);
+      await p.setInt(_kDone4, Save.done4Mask);
       await p.setBool(_kMusic, Save.musicOn);
       await p.setInt(_kVer, saveVersion);
     } catch (_) {
@@ -1031,8 +1045,12 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
                               onTap: Save.granOpen
                                   ? () => setState(() => _selectLand = 2)
                                   : null),
-                          for (final n in const ['النخل', 'الصحراوي'])
-                            _landCard(n),
+                          _landCard('النخل',
+                              open: Save.nakhlOpen,
+                              onTap: Save.nakhlOpen
+                                  ? () => setState(() => _selectLand = 3)
+                                  : null),
+                          _landCard('الصحراوي'),
                         ],
                       ),
                       const SizedBox(height: 22),
@@ -1583,6 +1601,9 @@ class Level {
   // smokes, then burns, then lies as ash, on the same cycle; the offset is what
   // staggers them, so a patch he has watched once is a patch he can time.
   final List<List<double>> fires = [];
+  // land 4: date clusters that drop out of the palm fronds overhead.
+  // [x, phase offset]. The frond shakes first, then the cluster comes down.
+  final List<List<double>> drops = [];
   final List<Offset> coins = [];
   final List<Offset> crates = [];
   final List<int> crateKind = [];
@@ -1612,6 +1633,8 @@ Level buildLevel(int index, [int land = 0]) {
     _canalLayout(lv);
   } else if (land == 2) {
     _granLayout(lv);
+  } else if (land == 3) {
+    _nakhlLayout(lv);
   } else {
   switch (index % fieldLevelCount) {
     case 0:
@@ -1809,12 +1832,162 @@ void _planksAcross(Level lv, double x0, double x1, int n) {
   }
 }
 
+// النخل — the palm grove. Fronds hang over the whole land, so the grove is
+// shaded rather than open, and the hazard comes from above: date clusters that
+// drop out of those fronds. The ground itself is mostly solid, so the land asks
+// him to watch the air while he runs, which none of the earlier lands did.
+void _nakhlLayout(Level lv) {
+  switch (lv.index % fieldLevelCount) {
+    case 0:
+      // مرحلة 1 — long solid floor, two narrow cuts, three palms spaced so he
+      // meets the first cluster alone with the whole cycle to watch
+      lv.ground.addAll([
+        [-1150.0, 560.0],
+        [700.0, 1300.0],
+        [1440.0, 2040.0],
+        [2180.0, 2800.0],
+      ]);
+      lv.water.addAll([
+        [560.0, 700.0],
+        [1300.0, 1440.0],
+        [2040.0, 2180.0],
+      ]);
+      lv.platforms.addAll([
+        [800.0, 440.0, 140.0],
+        [1560.0, 430.0, 140.0],
+        [2300.0, 440.0, 140.0],
+      ]);
+      lv.crates.addAll([const Offset(470, 410), const Offset(1800, 410)]);
+      lv.crateKind.addAll([0, 2]);
+      lv.insects.addAll([
+        const Offset(900, 542),
+        const Offset(1200, 542),
+        const Offset(1700, 542),
+        const Offset(2450, 542),
+      ]);
+      lv.insectKind.addAll([0, 1, 0, 0]);
+      lv.drops.addAll([
+        [880.0, 0.0],
+        [1620.0, 1.4],
+        [2380.0, 2.6],
+      ]);
+      lv.endX = 2800.0;
+      break;
+    case 1:
+      // مرحلة 2 — the grove thickens: five cuts, and a palm over each landing
+      // so the place he lands is the place he has to look up from
+      lv.ground.addAll([
+        [-1150.0, 480.0],
+        [620.0, 1100.0],
+        [1240.0, 1720.0],
+        [1860.0, 2340.0],
+        [2480.0, 2960.0],
+      ]);
+      lv.water.addAll([
+        [480.0, 620.0],
+        [1100.0, 1240.0],
+        [1720.0, 1860.0],
+        [2340.0, 2480.0],
+      ]);
+      lv.platforms.addAll([
+        [720.0, 435.0, 120.0],
+        [1340.0, 430.0, 120.0],
+        [1960.0, 435.0, 120.0],
+        [2580.0, 430.0, 120.0],
+      ]);
+      lv.crates.addAll([const Offset(390, 410), const Offset(1600, 410)]);
+      lv.crateKind.addAll([2, 0]);
+      lv.insects.addAll([
+        const Offset(820, 542),
+        const Offset(1320, 542),
+        const Offset(1500, 520),
+        const Offset(2100, 542),
+        const Offset(2700, 542),
+      ]);
+      lv.insectKind.addAll([1, 0, 2, 0, 1]);
+      lv.drops.addAll([
+        [700.0, 0.0],
+        [1300.0, 1.9],
+        [1900.0, 0.9],
+        [2600.0, 2.7],
+      ]);
+      lv.endX = 2960.0;
+      break;
+    default:
+      // مرحلة 3 — the deep grove: six cuts, palms close enough that the air is
+      // never clear for long, and a raised stair over the middle
+      lv.ground.addAll([
+        [-1150.0, 440.0],
+        [580.0, 940.0],
+        [1080.0, 1440.0],
+        [1580.0, 1940.0],
+        [2080.0, 2440.0],
+        [2580.0, 3200.0],
+      ]);
+      lv.water.addAll([
+        [440.0, 580.0],
+        [940.0, 1080.0],
+        [1440.0, 1580.0],
+        [1940.0, 2080.0],
+        [2440.0, 2580.0],
+      ]);
+      lv.platforms.addAll([
+        [700.0, 450.0, 110.0],
+        [820.0, 370.0, 110.0],
+        [1200.0, 440.0, 110.0],
+        [1700.0, 450.0, 110.0],
+        [2200.0, 440.0, 110.0],
+        [2700.0, 435.0, 110.0],
+      ]);
+      lv.crates.addAll(
+          [const Offset(350, 410), const Offset(880, 220), const Offset(2950, 410)]);
+      lv.crateKind.addAll([1, 3, 0]);
+      lv.insects.addAll([
+        const Offset(780, 542),
+        const Offset(1020, 520),
+        const Offset(1300, 542),
+        const Offset(1800, 542),
+        const Offset(2300, 520),
+        const Offset(2750, 542),
+        const Offset(3050, 542),
+      ]);
+      lv.insectKind.addAll([0, 2, 1, 0, 2, 1, 0]);
+      lv.drops.addAll([
+        [660.0, 0.0],
+        [1160.0, 1.1],
+        [1660.0, 2.2],
+        [2160.0, 0.6],
+        [2660.0, 1.7],
+        [2900.0, 2.9],
+      ]);
+      lv.endX = 3200.0;
+      break;
+  }
+}
+
 // The fire's cycle, in seconds. Smoke is the warning, flame is the only beat
 // that can hurt him, and the ash is the floor he can cross. Every patch runs
 // the same cycle, so learning one patch teaches every patch.
 const double _fireCycle = 3.8;
 const double _fireSmoke = 1.1;
 const double _fireFlame = 1.0;
+// النخل's own hazard: a date cluster that drops out of the fronds. The frond
+// shakes for a beat before it lets go, the cluster falls fast, then it lies in
+// a heap on the ground for a beat before the frond pulls it back up. One cycle
+// for every palm, so learning one palm teaches the grove.
+const double _dropCycle = 3.6;
+const double _dropShake = 1.3;
+const double _dropFall = 0.30;
+const double _dropRest = 1.05;
+// 0 shaking, 1 falling, 2 heap on the ground, 3 gone
+int _dropPhase(double t, double off) {
+  final q = (t + off) % _dropCycle;
+  if (q < _dropShake) return 0;
+  if (q < _dropShake + _dropFall) return 1;
+  if (q < _dropShake + _dropFall + _dropRest) return 2;
+  return 3;
+}
+
 // 0 smoking, 1 burning, 2 ash
 int _firePhase(double t, double off) {
   final q = (t + off) % _fireCycle;
@@ -3069,6 +3242,17 @@ class GeidiGame extends FlameGame {
       if (invuln <= 0) _hurt();
     }
 
+    // النخل's date clusters: only the falling beat hurts, and only where the
+    // cluster actually is, so standing under a palm that is shaking is safe
+    for (final d in level.drops) {
+      if (_dropPhase(t, d[1]) != 1) continue;
+      final q = ((t + d[1]) % _dropCycle - _dropShake) / _dropFall;
+      final cy = 418.0 + (556.0 - 418.0) * q.clamp(0.0, 1.0);
+      if ((hx - d[0]).abs() > 20) continue;
+      if (cy + 15 < hy - 80 || cy - 15 > hy) continue;
+      if (invuln <= 0) _hurt();
+    }
+
     // insects
     for (var i = 0; i < level.insects.length; i++) {
       if (killed.contains(i)) continue;
@@ -3161,7 +3345,8 @@ class GeidiGame extends FlameGame {
           charIndex: charIndex,
           done: land == 0 ? Save.doneMask | (1 << levelIndex) : null,
           done2: land == 1 ? Save.done2Mask | (1 << levelIndex) : null,
-          done3: land == 2 ? Save.done3Mask | (1 << levelIndex) : null);
+          done3: land == 2 ? Save.done3Mask | (1 << levelIndex) : null,
+          done4: land == 3 ? Save.done4Mask | (1 << levelIndex) : null);
       Save.flush();
       bannerT = 0;
       _play('win');
@@ -3717,6 +3902,67 @@ class GeidiGame extends FlameGame {
       if (co.dx < camX - 60 || co.dx > camX + designW + 60) continue;
       c.drawCircle(co, 13, Paint()..color = const Color(0xFFFFD23F));
       c.drawCircle(co, 8, Paint()..color = const Color(0xFFFFF0A8));
+    }
+
+    // النخل's palms: one frond per palm, and the frond is always there so the
+    // cluster always has a visible source. Only the palms that drop something
+    // are drawn, so nothing overhead is decoration competing with the hazard.
+    for (final d in level.drops) {
+      final dx = d[0];
+      if (dx < camX - 160 || dx > camX + designW + 160) continue;
+      final ph = _dropPhase(t, d[1]);
+      final shake = ph == 0 ? math.sin(t * 34.0 + d[1]) * 7.0 : 0.0;
+      final spine = Path()
+        ..moveTo(dx + shake, 250)
+        ..quadraticBezierTo(dx + 12 + shake, 340, dx + shake, 418);
+      c.drawPath(
+          spine,
+          Paint()
+            ..color = const Color(0xFF2C6130)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 7);
+      for (var k = 0; k < 6; k++) {
+        final yy = 258.0 + k * 28.0;
+        final side = k.isEven ? 1.0 : -1.0;
+        final leafP = Path()
+          ..moveTo(dx + shake + side * 3, yy)
+          ..quadraticBezierTo(dx + shake + side * 40, yy + 12,
+              dx + shake + side * 56, yy + 34);
+        c.drawPath(
+            leafP,
+            Paint()
+              ..color = const Color(0xFF357A3A)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 10
+              ..strokeCap = StrokeCap.round);
+      }
+      final clusterAt = ph == 1
+          ? 418.0 +
+              (556.0 - 418.0) *
+                  (((t + d[1]) % _dropCycle - _dropShake) / _dropFall)
+                      .clamp(0.0, 1.0)
+          : 418.0;
+      if (ph == 2) {
+        c.drawOval(Rect.fromCenter(center: Offset(dx, 556), width: 44, height: 13),
+            Paint()..color = const Color(0xFF7A4A18));
+        c.drawOval(Rect.fromCenter(center: Offset(dx - 7, 553), width: 24, height: 9),
+            Paint()..color = const Color(0xFFA8631F));
+        continue;
+      }
+      if (ph == 3) continue;
+      if (ph == 1) {
+        c.drawRect(
+            Rect.fromLTWH(dx - 4, 418, 8, clusterAt - 418),
+            Paint()..color = const Color(0x55E0B85E));
+      }
+      for (var k = 0; k < 5; k++) {
+        final ox = (k - 2) * 8.0;
+        final oy = (k.isEven ? 0.0 : 6.0);
+        c.drawCircle(Offset(dx + ox + shake, clusterAt + oy), 8.0,
+            Paint()..color = const Color(0xFF8C3B1E));
+        c.drawCircle(Offset(dx + ox + shake - 2, clusterAt + oy - 2), 2.6,
+            Paint()..color = const Color(0xFFC97A3E));
+      }
     }
 
     // الجرن's straw fires: the smoke is the warning, the flame is the danger,
