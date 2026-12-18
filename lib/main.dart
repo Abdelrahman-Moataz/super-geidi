@@ -30,6 +30,18 @@ class Save {
   static const String _kDone = 'sg.done';
   static const String _kMusic = 'sg.audio';
   static const String _kDone2 = 'sg.done2';
+  static const String _kVer = 'sg.ver';
+
+  /// The shape of the file. Bumped whenever a key changes meaning, so an old
+  /// phone can be brought forward instead of quietly misread.
+  /// 1 - the first file: straw, cast, the one he picked, one finished mask.
+  /// 2 - a finished mask per land, and the sound switch. Every land owns its
+  ///     own key, so land 3 gets sg.done3 rather than borrowing spare bits in
+  ///     an existing mask, which is how a finished land 2 could pre-unlock it.
+  static const int saveVersion = 2;
+  static int version = 0;
+  // three levels to a land, and no more: anything above these bits is noise
+  static const int _landBits = 0x7;
 
   static int straw = 0;
   static int ownedMask = 1; // the first character is always his
@@ -73,8 +85,17 @@ class Save {
       doneMask = _p!.getInt(_kDone) ?? 0;
       musicOn = _p!.getBool(_kMusic) ?? true;
       done2Mask = _p!.getInt(_kDone2) ?? 0;
+      version = _p!.getInt(_kVer) ?? 1;
       if (straw < 0) straw = 0;
       ownedMask |= 1;
+      doneMask &= _landBits;
+      done2Mask &= _landBits;
+      if (version < saveVersion) {
+        // nothing to move yet: version 1 only ever wrote the field mask, and
+        // the canal mask it did not write reads as empty, which is correct
+        version = saveVersion;
+        await _p!.setInt(_kVer, version);
+      }
       if (charIndex < 0 || charIndex >= cast.length || !_owns(charIndex)) {
         charIndex = 0;
       }
@@ -110,6 +131,7 @@ class Save {
       await p.setInt(_kDone, Save.doneMask);
       await p.setInt(_kDone2, Save.done2Mask);
       await p.setBool(_kMusic, Save.musicOn);
+      await p.setInt(_kVer, saveVersion);
     } catch (_) {
       // a write that failed leaves the values in memory for the next attempt
       _dirty = true;
