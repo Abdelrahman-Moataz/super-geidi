@@ -32,6 +32,7 @@ class Save {
   static const String _kDone = 'sg.done';
   static const String _kMusic = 'sg.audio';
   static const String _kDone2 = 'sg.done2';
+  static const String _kDone3 = 'sg.done3';
   static const String _kVer = 'sg.ver';
 
   /// The shape of the file. Bumped whenever a key changes meaning, so an old
@@ -50,6 +51,7 @@ class Save {
   static int charIndex = 0;
   static int doneMask = 0; // one bit per finished level in the field
   static int done2Mask = 0; // one bit per finished level in الترعة
+  static int done3Mask = 0; // one bit per finished level in الجرن
   static bool musicOn = true; // the sound switch, remembered
   static bool loaded = false;
   static bool _dirty = false; // something changed since the last flush
@@ -57,7 +59,8 @@ class Save {
 
   /// How many of this land's levels may be opened: one more than he has
   /// finished. The harness never loads the save, so there it stays wide open.
-  static int openCountFor(int land) => _openFrom(land == 0 ? doneMask : done2Mask);
+  static int openCountFor(int land) =>
+      _openFrom(land == 0 ? doneMask : (land == 1 ? done2Mask : done3Mask));
 
   static int _openFrom(int mask) {
     if (!loaded) return fieldLevelCount;
@@ -73,6 +76,9 @@ class Save {
   /// الترعة opens once he has finished the three levels of the field
   static bool get canalOpen => !loaded || doneMask & 7 == 7;
 
+  /// الجرن opens once he has finished the three levels of الترعة
+  static bool get granOpen => !loaded || done2Mask & 7 == 7;
+
   static bool _owns(int i) => (ownedMask & (1 << i)) != 0;
 
   static Future<void> load() async {
@@ -87,11 +93,13 @@ class Save {
       doneMask = _p!.getInt(_kDone) ?? 0;
       musicOn = _p!.getBool(_kMusic) ?? true;
       done2Mask = _p!.getInt(_kDone2) ?? 0;
+      done3Mask = _p!.getInt(_kDone3) ?? 0;
       version = _p!.getInt(_kVer) ?? 1;
       if (straw < 0) straw = 0;
       ownedMask |= 1;
       doneMask &= _landBits;
       done2Mask &= _landBits;
+      done3Mask &= _landBits;
       if (version < saveVersion) {
         // nothing to move yet: version 1 only ever wrote the field mask, and
         // the canal mask it did not write reads as empty, which is correct
@@ -109,12 +117,19 @@ class Save {
   }
 
   static void write(
-      {int? straw, int? owned, int? charIndex, int? done, int? done2, bool? music}) {
+      {int? straw,
+      int? owned,
+      int? charIndex,
+      int? done,
+      int? done2,
+      int? done3,
+      bool? music}) {
     if (straw != null) Save.straw = straw < 0 ? 0 : straw;
     if (owned != null) Save.ownedMask = owned | 1;
     if (charIndex != null) Save.charIndex = charIndex;
     if (done != null) Save.doneMask = done;
     if (done2 != null) Save.done2Mask = done2;
+    if (done3 != null) Save.done3Mask = done3;
     if (music != null) Save.musicOn = music;
     _dirty = true;
   }
@@ -132,6 +147,7 @@ class Save {
       await p.setInt(_kChar, Save.charIndex);
       await p.setInt(_kDone, Save.doneMask);
       await p.setInt(_kDone2, Save.done2Mask);
+      await p.setInt(_kDone3, Save.done3Mask);
       await p.setBool(_kMusic, Save.musicOn);
       await p.setInt(_kVer, saveVersion);
     } catch (_) {
@@ -1010,7 +1026,12 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
                               onTap: Save.canalOpen
                                   ? () => setState(() => _selectLand = 1)
                                   : null),
-                          for (final n in const ['الجرن', 'النخل', 'الصحراوي'])
+                          _landCard('الجرن',
+                              open: Save.granOpen,
+                              onTap: Save.granOpen
+                                  ? () => setState(() => _selectLand = 2)
+                                  : null),
+                          for (final n in const ['النخل', 'الصحراوي'])
                             _landCard(n),
                         ],
                       ),
@@ -1558,6 +1579,10 @@ class Level {
   // land 2: planks laid across the water. [x,y,w]. Each one gives way a beat
   // after he stands on it, and comes back so a crossing can be retried.
   final List<List<double>> planks = [];
+  // land 3: straw fires on the yard floor. [x, width, phase offset]. Each one
+  // smokes, then burns, then lies as ash, on the same cycle; the offset is what
+  // staggers them, so a patch he has watched once is a patch he can time.
+  final List<List<double>> fires = [];
   final List<Offset> coins = [];
   final List<Offset> crates = [];
   final List<int> crateKind = [];
@@ -1784,6 +1809,20 @@ void _planksAcross(Level lv, double x0, double x1, int n) {
   }
 }
 
+// The fire's cycle, in seconds. Smoke is the warning, flame is the only beat
+// that can hurt him, and the ash is the floor he can cross. Every patch runs
+// the same cycle, so learning one patch teaches every patch.
+const double _fireCycle = 3.8;
+const double _fireSmoke = 1.1;
+const double _fireFlame = 1.0;
+// 0 smoking, 1 burning, 2 ash
+int _firePhase(double t, double off) {
+  final q = (t + off) % _fireCycle;
+  if (q < _fireSmoke) return 0;
+  if (q < _fireSmoke + _fireFlame) return 1;
+  return 2;
+}
+
 // الجرن — the threshing yard. No planks and no long water: the ground is dry
 // and solid, and what makes it its own land is the straw fires that flare up
 // on the yard floor. Each patch smokes before it burns and lies as ash after,
@@ -1811,6 +1850,13 @@ void _granLayout(Level lv) {
       ]);
       lv.crates.addAll([const Offset(430, 410), const Offset(1700, 410)]);
       lv.crateKind.addAll([0, 2]);
+      // the first one sits alone on open floor after the first cut, with
+      // nothing else moving near it, so meeting it is a lesson and not a death
+      lv.fires.addAll([
+        [780.0, 46.0, 0.0],
+        [1600.0, 46.0, 1.27],
+        [2400.0, 46.0, 2.53],
+      ]);
       lv.insects.addAll([
         const Offset(900, 542),
         const Offset(1150, 542),
@@ -1844,6 +1890,12 @@ void _granLayout(Level lv) {
       ]);
       lv.crates.addAll([const Offset(380, 410), const Offset(1560, 410)]);
       lv.crateKind.addAll([2, 0]);
+      lv.fires.addAll([
+        [760.0, 44.0, 0.0],
+        [1400.0, 44.0, 1.9],
+        [2000.0, 44.0, 0.95],
+        [2700.0, 44.0, 2.85],
+      ]);
       lv.insects.addAll([
         const Offset(800, 542),
         const Offset(1300, 542),
@@ -1882,6 +1934,13 @@ void _granLayout(Level lv) {
       ]);
       lv.crates.addAll([const Offset(340, 410), const Offset(860, 220), const Offset(2900, 410)]);
       lv.crateKind.addAll([1, 3, 0]);
+      lv.fires.addAll([
+        [700.0, 40.0, 0.0],
+        [1150.0, 40.0, 1.5],
+        [1650.0, 40.0, 3.0],
+        [2150.0, 40.0, 0.75],
+        [2800.0, 40.0, 2.25],
+      ]);
       lv.insects.addAll([
         const Offset(760, 542),
         const Offset(1000, 520),
@@ -3001,6 +3060,15 @@ class GeidiGame extends FlameGame {
       if (tipT <= 0) tipT = 0;
     }
 
+    // الجرن's straw fires: only the burning beat hurts, and it goes through the
+    // same _hurt a bug does, so a heart costs him the same everywhere
+    for (final f in level.fires) {
+      if (_firePhase(t, f[2]) != 1) continue;
+      if (hx + 13 < f[0] - f[1] / 2 || hx - 13 > f[0] + f[1] / 2) continue;
+      if (hy < 560.0 - 54) continue; // he is over it, not in it
+      if (invuln <= 0) _hurt();
+    }
+
     // insects
     for (var i = 0; i < level.insects.length; i++) {
       if (killed.contains(i)) continue;
@@ -3092,7 +3160,8 @@ class GeidiGame extends FlameGame {
           owned: ownedMask,
           charIndex: charIndex,
           done: land == 0 ? Save.doneMask | (1 << levelIndex) : null,
-          done2: land == 1 ? Save.done2Mask | (1 << levelIndex) : null);
+          done2: land == 1 ? Save.done2Mask | (1 << levelIndex) : null,
+          done3: land == 2 ? Save.done3Mask | (1 << levelIndex) : null);
       Save.flush();
       bannerT = 0;
       _play('win');
@@ -3648,6 +3717,77 @@ class GeidiGame extends FlameGame {
       if (co.dx < camX - 60 || co.dx > camX + designW + 60) continue;
       c.drawCircle(co, 13, Paint()..color = const Color(0xFFFFD23F));
       c.drawCircle(co, 8, Paint()..color = const Color(0xFFFFF0A8));
+    }
+
+    // الجرن's straw fires: the smoke is the warning, the flame is the danger,
+    // the ash is the crossing. Drawn before the insects so nothing he must
+    // read is hidden behind them.
+    for (final f in level.fires) {
+      final fx = f[0], fw = f[1];
+      if (fx < camX - 140 || fx > camX + designW + 140) continue;
+      final ph = _firePhase(t, f[2]);
+      final bed = Rect.fromCenter(
+          center: Offset(fx, 554), width: fw * 1.5, height: 13);
+      if (ph == 2) {
+        // ash: the floor he can walk on, darker than the grass but flat
+        c.drawOval(bed, Paint()..color = const Color(0xFF4E4A44));
+        c.drawOval(
+            Rect.fromCenter(
+                center: Offset(fx - fw * 0.22, 552), width: fw * 0.6, height: 6),
+            Paint()..color = const Color(0xFF6C665D));
+        continue;
+      }
+      // straw under the fire, present in every beat so the patch is always
+      // something he can see coming rather than a hole that appears
+      c.drawOval(bed, Paint()..color = const Color(0xFF9A7634));
+      c.drawOval(
+          Rect.fromCenter(
+              center: Offset(fx, 552), width: fw * 1.1, height: 7),
+          Paint()..color = const Color(0xFFC49A46));
+      if (ph == 0) {
+        // the warning has to carry from across the screen, so it is dark and
+        // tall rather than a pale wisp against a pale sky
+        final q = ((t + f[2]) % _fireCycle) / _fireSmoke;
+        for (var k = 0; k < 4; k++) {
+          final u = ((q + k * 0.25) % 1.0);
+          c.drawCircle(
+              Offset(fx + math.sin((u + k) * 6.0) * 7.0, 552.0 - 62.0 * u),
+              6.0 + 12.0 * u,
+              Paint()
+                ..color = Color.fromRGBO(
+                    84, 78, 72, (0.85 * (1.0 - u * 0.5)).clamp(0.0, 1.0)));
+        }
+        // and a few straw ends sticking out of the bed, so the patch reads as
+        // straw and not as a rock
+        final straw = Paint()
+          ..color = const Color(0xFFE0B85E)
+          ..strokeWidth = 2
+          ..strokeCap = StrokeCap.round;
+        for (var k = 0; k < 4; k++) {
+          final sx = fx - fw * 0.6 + k * (fw * 0.4);
+          c.drawLine(Offset(sx, 556), Offset(sx + 7, 547), straw);
+        }
+      } else {
+        final q = ((t + f[2]) % _fireCycle - _fireSmoke) / _fireFlame;
+        final grow = math.sin(q * math.pi).clamp(0.15, 1.0);
+        final hgt = (24.0 + 20.0 * grow) * 1.0;
+        final wob = math.sin(t * 9.0 + f[2]) * 2.4;
+        Path tongue(double w, double h, double tip) => Path()
+          ..moveTo(fx - w / 2, 556)
+          ..quadraticBezierTo(fx - w / 2, 556 - h * 0.55, fx + tip, 556 - h)
+          ..quadraticBezierTo(fx + w / 2, 556 - h * 0.55, fx + w / 2, 556)
+          ..close();
+        c.drawOval(
+            Rect.fromCenter(
+                center: Offset(fx, 552), width: fw * 2.1, height: 18),
+            Paint()..color = const Color(0x33FF8A2B));
+        c.drawPath(tongue(fw * 1.05, hgt, wob),
+            Paint()..color = const Color(0xFFD9481A));
+        c.drawPath(tongue(fw * 0.68, hgt * 0.74, wob * 0.7),
+            Paint()..color = const Color(0xFFFF9A1E));
+        c.drawPath(tongue(fw * 0.34, hgt * 0.44, wob * 0.4),
+            Paint()..color = const Color(0xFFFFE38A));
+      }
     }
 
     // insects
