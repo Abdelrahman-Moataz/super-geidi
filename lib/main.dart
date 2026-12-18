@@ -185,40 +185,109 @@ class RotateGate extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // a Material of its own: this screen sits above the app's pages, outside
-    // their Scaffolds, and text without a Material ancestor is drawn with the
-    // debug underline instead of as it will look in the game
+    // This screen is part of the game, not an error page: the same sky, the same
+    // cream ink, and a picture of the phone he is holding turning the way the
+    // game wants it. It is a still picture - nothing ticks, so a phone that is
+    // sitting in the wrong orientation is not burning battery waiting for him.
     return Material(
-      color: const Color(0xFF0B0F14),
+      color: const Color(0xFF4A9BE0),
       child: Directionality(
         textDirection: TextDirection.rtl,
-        child: Container(
-          color: const Color(0xFF0B0F14),
-          alignment: Alignment.center,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.screen_rotation,
-                size: 92, color: const Color(0xFFFFE7A8).withValues(alpha: 0.9)),
-            const SizedBox(height: 18),
-            const Text('لف الموبايل بالعرض',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                    fontFamily: 'Cairo',
-                    fontSize: 26,
-                    fontWeight: FontWeight.w700,
-                    color: Colors.white)),
-            const SizedBox(height: 8),
-            const Text('اللعبة بتتلعب والموبايل في وضع أفقي',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                    fontFamily: 'Cairo', fontSize: 16, color: Color(0xFF8A7F6B))),
-            ],
+        child: DecoratedBox(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0xFF3E8FD6), Color(0xFFBFE6F7)],
+            ),
+          ),
+          child: SafeArea(
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox(
+                      width: 150,
+                      height: 120,
+                      child: CustomPaint(painter: _TurnPhonePainter())),
+                  const SizedBox(height: 16),
+                  const Text('لف الموبايل بالعرض',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                          fontFamily: 'Cairo',
+                          fontSize: 26,
+                          fontWeight: FontWeight.w700,
+                          color: Color(0xFF3A2412))),
+                  const SizedBox(height: 6),
+                  const Text('اللعبة مستنياك',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                          fontFamily: 'Cairo',
+                          fontSize: 16,
+                          color: Color(0xFF5A4028))),
+                ],
+              ),
+            ),
           ),
         ),
       ),
     );
   }
+}
+
+// A phone standing up, and the turn it needs: a curved arrow over its top
+// corner. Drawn, not an image, so it is sharp at any size and costs nothing to
+// show. No animation on purpose.
+class _TurnPhonePainter extends CustomPainter {
+  @override
+  void paint(Canvas c, Size size) {
+    final body = RRect.fromRectAndRadius(
+        Rect.fromCenter(
+            center: Offset(size.width * 0.42, size.height * 0.54),
+            width: size.height * 0.40,
+            height: size.height * 0.78),
+        Radius.circular(size.height * 0.09));
+    c.drawRRect(body, Paint()..color = const Color(0xFF241F17));
+    final screen = RRect.fromRectAndRadius(
+        body.outerRect.deflate(size.height * 0.035),
+        Radius.circular(size.height * 0.06));
+    c.drawRRect(screen, Paint()..color = const Color(0xFFBFE6F7));
+    // a scrap of the game inside the little screen: sky, sun and ground
+    c.save();
+    c.clipRRect(screen);
+    c.drawCircle(
+        Offset(screen.outerRect.right - size.height * 0.09,
+            screen.outerRect.top + size.height * 0.10),
+        size.height * 0.05,
+        Paint()..color = const Color(0xFFFFF6D0));
+    c.drawRect(
+        Rect.fromLTWH(screen.outerRect.left, screen.outerRect.bottom - size.height * 0.13,
+            screen.outerRect.width, size.height * 0.13),
+        Paint()..color = const Color(0xFF27602A));
+    c.restore();
+
+    // the arrow: from the top of the phone, round to the right, pointing over
+    final arrow = Paint()
+      ..color = const Color(0xFFFFF3D2)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = size.height * 0.055
+      ..strokeCap = StrokeCap.round;
+    final ctr = body.outerRect.center;
+    final r = size.height * 0.44;
+    final rect = Rect.fromCircle(center: ctr, radius: r);
+    c.drawArc(rect, -2.5, 1.5, false, arrow);
+    // the head of the arrow, at the end of the arc
+    final tip = Offset(ctr.dx + r * math.cos(-1.0), ctr.dy + r * math.sin(-1.0));
+    final head = Path()
+      ..moveTo(tip.dx + size.height * 0.02, tip.dy - size.height * 0.06)
+      ..lineTo(tip.dx + size.height * 0.09, tip.dy + size.height * 0.01)
+      ..lineTo(tip.dx + size.height * 0.005, tip.dy + size.height * 0.055)
+      ..close();
+    c.drawPath(head, Paint()..color = const Color(0xFFFFF3D2));
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 // ------------------------------------------------------- the front door
