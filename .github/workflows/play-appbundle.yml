@@ -11,11 +11,11 @@ on:
       version_name:
         description: versionName for this bundle
         required: true
-        default: "1.0.7"
+        default: "1.0.17"
       version_code:
         description: versionCode for this bundle
         required: true
-        default: "8"
+        default: "18"
 
 permissions:
   contents: read
@@ -47,6 +47,11 @@ jobs:
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > android/app/upload-keystore.jks
           printf 'storeFile=upload-keystore.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
             "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > android/key.properties
+
+      - name: Give Gradle enough heap
+        # A local APK build leaves its own 384m heap in android/gradle.properties,
+        # which crashes the Gradle daemon on bundleRelease. CI sets its own.
+        run: sed -i 's/^org.gradle.jvmargs=.*/org.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m/' android/gradle.properties
 
       - name: Install packages
         run: flutter pub get
