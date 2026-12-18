@@ -1877,6 +1877,11 @@ class GeidiGame extends FlameGame {
     invuln = 1.2;
     _play('hurt');
     haptics.buzz(60);
+    // losing a heart costs him ground, not the level: one step back, away from
+    // the way he is facing, but never back into the canal he just came out of
+    var nx = hx + (facingRight ? -72.0 : 72.0);
+    if (level.water.any((w) => nx > w[0] - 8 && nx < w[1] + 8)) nx = hx;
+    hx = math.max(26.0, nx);
     if (hearts <= 0) {
       dead = true;
       vx = 0;
@@ -2421,7 +2426,22 @@ class GeidiGame extends FlameGame {
         Paint()..color = _darken(hc, 0.12));
   }
 
-  void _drawHero(Canvas c) => drawHeroStyle(c,
+  Path _heartPath(Offset o, double r) => Path()
+    ..moveTo(o.dx, o.dy + r * 0.86)
+    ..cubicTo(o.dx - r * 1.55, o.dy - r * 0.28, o.dx - r * 0.62, o.dy - r * 1.30,
+        o.dx, o.dy - r * 0.38)
+    ..cubicTo(o.dx + r * 0.62, o.dy - r * 1.30, o.dx + r * 1.55, o.dy - r * 0.28,
+        o.dx, o.dy + r * 0.86)
+    ..close();
+
+  void _drawHero(Canvas c) {
+    // blink on and off for the length of the invulnerability, so a lost heart
+    // is something he sees happen and not just a number changing up top
+    if (!dead && invuln > 0 && ((invuln * 16).floor() % 2 == 1)) return;
+    _drawHeroNow(c);
+  }
+
+  void _drawHeroNow(Canvas c) => drawHeroStyle(c,
         me: me,
         at: Offset(hx, hy),
         t: t,
@@ -2454,12 +2474,28 @@ class GeidiGame extends FlameGame {
           tuft);
     }
 
-    // hearts, top-left of the game view
+    // hearts, top-left of the game view: drawn as hearts, filled or empty
     for (var i = 0; i < me.hearts; i++) {
       final filled = i < hearts;
-      final r = Rect.fromLTWH(18 + i * 40, 14, 30, 26);
-      c.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(7)),
-          Paint()..color = filled ? const Color(0xFFE23B3B) : const Color(0x44FFFFFF));
+      final ctr = Offset(33 + i * 40, 28);
+      final path = _heartPath(ctr, 15);
+      if (filled) {
+        c.drawPath(path, Paint()..color = const Color(0xFFE23B3B));
+        c.drawPath(
+            path,
+            Paint()
+              ..color = const Color(0xFF7E1414)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 2.4);
+      } else {
+        c.drawPath(path, Paint()..color = const Color(0x33FFFFFF));
+        c.drawPath(
+            path,
+            Paint()
+              ..color = const Color(0x99FFFFFF)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 2.4);
+      }
     }
     // level label, top centre
     final pillW = math.min(120.0, sz.width * 0.26);
