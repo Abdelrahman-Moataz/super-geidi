@@ -688,7 +688,9 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
         child: Directionality(
           textDirection: TextDirection.rtl,
           child: Container(
-            color: const Color(0xF70B0F14),
+            // fully opaque: a translucent scrim let the level label bleed
+            // through and land inside the panel's own Arabic heading
+            color: const Color(0xFF0B0F14),
             child: Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
