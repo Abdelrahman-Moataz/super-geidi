@@ -204,10 +204,11 @@ class _GamePageState extends State<GamePage> {
 
   bool _selectOpen = false;
   bool _shopOpen = false;
+  bool _pauseOpen = false;
 
   @override
   Widget build(BuildContext context) {
-    game.paused = _selectOpen || _shopOpen;
+    game.paused = _selectOpen || _shopOpen || _pauseOpen;
     return Scaffold(
         backgroundColor: const Color(0xFF0B0F14),
         body: Stack(
@@ -221,12 +222,96 @@ class _GamePageState extends State<GamePage> {
                 child: GameWidget(game: game),
               ),
             ),
+            if (!_selectOpen && !_shopOpen && !_pauseOpen)
+              Positioned(top: 10, left: 12, child: _pauseButton()),
             if (_selectOpen) _levelSelect(),
             if (_shopOpen) _shop(),
+            if (_pauseOpen) _pause(),
           ],
         ),
       );
   }
+
+  // one small control inside the level: two bars, opens the pause panel
+  Widget _pauseButton() => SizedBox(
+        width: 44,
+        height: 44,
+        child: ElevatedButton(
+          onPressed: () {
+            game.stopAllAudio();
+            setState(() => _pauseOpen = true);
+          },
+          style: ElevatedButton.styleFrom(
+            backgroundColor: const Color(0xCC1E1B16),
+            foregroundColor: const Color(0xFFFFF3D2),
+            elevation: 0,
+            padding: EdgeInsets.zero,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                  width: 5,
+                  height: 18,
+                  decoration: BoxDecoration(
+                      color: const Color(0xFFFFF3D2),
+                      borderRadius: BorderRadius.circular(2))),
+              const SizedBox(width: 5),
+              Container(
+                  width: 5,
+                  height: 18,
+                  decoration: BoxDecoration(
+                      color: const Color(0xFFFFF3D2),
+                      borderRadius: BorderRadius.circular(2))),
+            ],
+          ),
+        ),
+      );
+
+  Widget _pause() => Positioned.fill(
+        child: Directionality(
+          textDirection: TextDirection.rtl,
+          child: Container(
+            color: const Color(0xF70B0F14),
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('وقفة',
+                      style: TextStyle(
+                          fontFamily: 'Cairo',
+                          fontSize: 30,
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 22),
+                  SizedBox(
+                      width: 240,
+                      child: geidiButton('كمّل', primary: true, onTap: () {
+                        setState(() => _pauseOpen = false);
+                      })),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                      width: 240,
+                      child: geidiButton('من الأول', onTap: () {
+                        game.startLevel(game.levelIndex);
+                        setState(() => _pauseOpen = false);
+                      })),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                      width: 240,
+                      child: geidiButton('الرئيسية', onTap: () {
+                        game.stopAllAudio();
+                        if (Navigator.of(context).canPop()) {
+                          Navigator.of(context).pop();
+                        }
+                      })),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
 
   Widget _roundButton(String label, VoidCallback onTap) => ElevatedButton(
         onPressed: onTap,
@@ -247,7 +332,7 @@ class _GamePageState extends State<GamePage> {
         child: Directionality(
           textDirection: TextDirection.rtl,
           child: Container(
-            color: const Color(0xF20B0F14),
+            color: const Color(0xFF0B0F14),
             padding: const EdgeInsets.fromLTRB(18, 28, 18, 18),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -434,7 +519,7 @@ class _GamePageState extends State<GamePage> {
       child: Directionality(
         textDirection: TextDirection.rtl,
         child: Container(
-          color: const Color(0xF20B0F14),
+          color: const Color(0xFF0B0F14),
           padding: const EdgeInsets.fromLTRB(18, 28, 18, 18),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -465,14 +550,7 @@ class _GamePageState extends State<GamePage> {
               const SizedBox(height: 10),
               Row(
                 children: [
-                  for (var i = 0; i < 3; i++)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 10),
-                      child: _levelCard('${i + 1}', true, () {
-                        game.startLevel(i);
-                        setState(() => _selectOpen = false);
-                      }),
-                    ),
+                  for (var i = 0; i < fieldLevelCount; i++) _levelButton(i),
                 ],
               ),
               const SizedBox(height: 26),
@@ -482,6 +560,7 @@ class _GamePageState extends State<GamePage> {
               const SizedBox(height: 10),
               Expanded(
                 child: SingleChildScrollView(
+                  padding: const EdgeInsets.only(bottom: 24),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
@@ -511,6 +590,15 @@ class _GamePageState extends State<GamePage> {
       ),
     );
   }
+
+  // one card, one index: the tap closure must own the number it starts
+  Widget _levelButton(int i) => Padding(
+        padding: const EdgeInsets.only(left: 10),
+        child: _levelCard('${i + 1}', true, () {
+          game.startLevel(i);
+          setState(() => _selectOpen = false);
+        }),
+      );
 
   Widget _levelCard(String label, bool open, VoidCallback onTap) => SizedBox(
         width: 86,
@@ -2656,7 +2744,7 @@ class GeidiGame extends FlameGame {
     // hearts, top-left of the game view: drawn as hearts, filled or empty
     for (var i = 0; i < me.hearts; i++) {
       final filled = i < hearts;
-      final ctr = Offset(33 + i * 40, 28);
+      final ctr = Offset(72 + i * 40, 28);
       final path = _heartPath(ctr, 15);
       if (filled) {
         c.drawPath(path, Paint()..color = const Color(0xFFE23B3B));
