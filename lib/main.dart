@@ -2021,7 +2021,19 @@ class GeidiGame extends FlameGame {
   final Set<String> _loaded = {};
   double _voiceBusy = 0;
   String _voiceNow = '';
-  static const Set<String> _restartOk = {'win', 'hurt'};
+  static const Set<String> _restartOk = {'win', 'hurt', 'straw'};
+  // What may be dropped and what may not. A hurt or a stomp is feedback about
+  // something that just happened to him, so it always sounds; a pickup in a
+  // burst is the one that can wait. This is the difference between a hit that
+  // reads as a hit and a wall of sound where nothing does.
+  static const Map<String, int> _sfxPri = {
+    'straw': 0, 'jump': 1, 'hoe': 1, 'stomp': 3, 'hurt': 3, 'win': 3,
+  };
+  // the voice line that is sounding right now, so a more important one can cut
+  // it off instead of talking over it
+  AudioPlayer? _voicePlayer;
+  static const double _musicVol = 0.30;
+  static const double _musicDuck = 0.20;
 
   static const Map<String, double> _clipLen = {
     'jump': 0.79, 'hoe': 0.31, 'straw': 1.00, 'stomp': 0.23, 'hurt': 0.86, 'win': 2.19,
@@ -2067,7 +2079,7 @@ class GeidiGame extends FlameGame {
   void _startMusic() {
     if (!Save.musicOn) return;
     _music ??= AudioPlayer()..setReleaseMode(ReleaseMode.loop);
-    _music!.play(AssetSource('music/desert_mystic.ogg'), volume: 0.32);
+    _music!.play(AssetSource('music/desert_mystic.ogg'), volume: _musicVol);
   }
 
   bool _audioGone = false;
@@ -2108,6 +2120,14 @@ class GeidiGame extends FlameGame {
     super.onRemove();
   }
 
+  /// Music steps back under a voice line and comes back when it ends, so the
+  /// words are never competing with the loop or with a wall of effects.
+  void _setMusicVolume(double v) {
+    try {
+      _music?.setVolume(v);
+    } catch (_) {}
+  }
+
   void setSound(bool on) {
     Save.write(music: on);
     Save.flush();
@@ -2143,20 +2163,50 @@ class GeidiGame extends FlameGame {
     if (!Save.musicOn) return;
     final p = _sfx[name];
     if (p == null) return;
+    final pri = _sfxPri[name] ?? 1;
     final gap = _gap[name] ?? 0.08;
     if (t - (_lastAt[name] ?? -99) < gap) return; // same sound retriggered too soon
     final len = _clipLen[name] ?? 0.5;
     // still sounding and not a "you did something" cue: drop it, do not restart
     if (!_restartOk.contains(name) && t < (_busyUntil[name] ?? -99)) return;
-    // at most two one-shots in the air at once
-    var live = 0;
-    for (final v in _busyUntil.values) {
-      if (v > t) live++;
+    // how many one-shots are in the air, and which of them may be dropped
+    final live = <String>[];
+    for (final e in _busyUntil.entries) {
+      if (e.value > t) live.add(e.key);
     }
-    if (live >= 2) return;
+    if (pri < 3) {
+      // low priority: two at a time is already a crowd, and a high-priority
+      // sound already in the air means this one waits
+      if (live.length >= 2) return;
+      for (final n in live) {
+        if ((_sfxPri[n] ?? 1) >= 3) return;
+      }
+    } else if (live.length >= 2) {
+      // high priority: make room by stopping the oldest low-priority sound
+      String? victim;
+      var oldest = double.infinity;
+      for (final n in live) {
+        if ((_sfxPri[n] ?? 1) >= 3) continue;
+        final at = _lastAt[n] ?? 0;
+        if (at < oldest) {
+          oldest = at;
+          victim = n;
+        }
+      }
+      if (victim != null) {
+        _busyUntil.remove(victim);
+        try {
+          _sfx[victim]?.stop();
+        } catch (_) {}
+      }
+    }
     _lastAt[name] = t;
-    _busyUntil[name] = t + len;
-    final ducked = _voiceBusy > t ? volume * 0.45 : volume;
+    // a sound that is allowed to restart only holds its slot briefly, or one
+    // coin would block the mixer for the length of its whole clip
+    _busyUntil[name] = t + (_restartOk.contains(name) ? math.min(len, 0.3) : len);
+    // headroom: effects sit under the music rather than on top of it, and they
+    // step back further while a voice line is talking
+    final ducked = (_voiceBusy > t ? volume * 0.40 : volume * 0.72);
     try {
       if (!_loaded.contains(name)) {
         await p.play(AssetSource('sfx/$name.ogg'), volume: ducked);
@@ -2186,16 +2236,26 @@ class GeidiGame extends FlameGame {
       final theirs = _voicePri[_voiceNow] ?? 0;
       if (mine <= theirs) return;
     }
+    // the line this one is replacing has to actually stop: two voices at once
+    // is the worst of the muddle, because the words themselves collide
+    final prev = _voicePlayer;
+    if (prev != null && prev != p) {
+      try {
+        await prev.stop();
+      } catch (_) {}
+    }
     _lastAt[name] = t;
     _voiceNow = name;
+    _voicePlayer = p;
     _voiceBusy = t + (_clipLen[name] ?? 1.0);
+    _setMusicVolume(_musicDuck);
     try {
       if (!_loaded.contains(name)) {
-        await p.play(AssetSource('voice/$name.ogg'), volume: 1.0);
+        await p.play(AssetSource('voice/$name.ogg'), volume: 0.9);
         _loaded.add(name);
       } else {
         await p.stop();
-        await p.setVolume(1.0);
+        await p.setVolume(0.9);
         await p.resume();
       }
     } catch (_) {
@@ -2415,6 +2475,13 @@ class GeidiGame extends FlameGame {
       }
     }
     t += dt;
+    // the voice line has finished: bring the music back up
+    if (_voiceBusy > 0 && t > _voiceBusy) {
+      _voiceBusy = 0;
+      _voiceNow = '';
+      _voicePlayer = null;
+      _setMusicVolume(_musicVol);
+    }
     if (invuln > 0) invuln -= dt;
     if (swingCd > 0) swingCd -= dt;
     if (swing > 0) swing -= dt;
