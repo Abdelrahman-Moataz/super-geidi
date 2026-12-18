@@ -7,9 +7,77 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flame/game.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await Save.load();
   runApp(const GeidiApp());
+}
+
+// ------------------------------------------------------------- the save file
+// The only things that carry between sessions: the straw he has picked up, the
+// characters he has bought, the one he last picked, and which levels he has
+// finished. Everything else in a run is per-run. It is written on every change
+// rather than on exit, because a phone killed from the switcher never gets an
+// exit and a reloaded web tab never gets one either.
+class Save {
+  static const String _kStraw = 'sg.straw';
+  static const String _kOwned = 'sg.owned';
+  static const String _kChar = 'sg.char';
+  static const String _kDone = 'sg.done';
+
+  static int straw = 0;
+  static int ownedMask = 1; // the first character is always his
+  static int charIndex = 0;
+  static int doneMask = 0; // one bit per finished level
+  static bool loaded = false;
+  static SharedPreferences? _p;
+
+  /// How many of this land's levels may be opened: one more than he has
+  /// finished. The harness never loads the save, so there it stays wide open.
+  static int get openCount {
+    if (!loaded) return fieldLevelCount;
+    var n = 1;
+    for (var i = 0; i < fieldLevelCount; i++) {
+      if (doneMask & (1 << i) != 0) n = i + 2;
+    }
+    return n > fieldLevelCount ? fieldLevelCount : n;
+  }
+
+  static bool _owns(int i) => (ownedMask & (1 << i)) != 0;
+
+  static Future<void> load() async {
+    try {
+      _p = await SharedPreferences.getInstance();
+      straw = _p!.getInt(_kStraw) ?? 0;
+      ownedMask = _p!.getInt(_kOwned) ?? 1;
+      charIndex = _p!.getInt(_kChar) ?? 0;
+      doneMask = _p!.getInt(_kDone) ?? 0;
+      if (straw < 0) straw = 0;
+      ownedMask |= 1;
+      if (charIndex < 0 || charIndex >= cast.length || !_owns(charIndex)) {
+        charIndex = 0;
+      }
+      loaded = true;
+    } catch (_) {
+      // no storage on this build: the game still runs, it just forgets
+      loaded = false;
+    }
+  }
+
+  static void write({int? straw, int? owned, int? charIndex, int? done}) {
+    if (straw != null) Save.straw = straw < 0 ? 0 : straw;
+    if (owned != null) Save.ownedMask = owned | 1;
+    if (charIndex != null) Save.charIndex = charIndex;
+    if (done != null) Save.doneMask = done;
+    final p = _p;
+    if (p == null) return;
+    p.setInt(_kStraw, Save.straw);
+    p.setInt(_kOwned, Save.ownedMask);
+    p.setInt(_kChar, Save.charIndex);
+    p.setInt(_kDone, Save.doneMask);
+  }
 }
 
 class GeidiApp extends StatelessWidget {
@@ -607,7 +675,7 @@ class _GamePageState extends State<GamePage> {
   // the level cannot be lost between the tap and the first frame
   Widget _levelButton(int i) => Padding(
         padding: const EdgeInsets.only(left: 10),
-        child: _levelCard('${i + 1}', true, () {
+        child: _levelCard('${i + 1}', i < Save.openCount, () {
           game.stopAllAudio();
           Navigator.of(context).pushReplacement(MaterialPageRoute(
               builder: (_) => GamePage(startLevelIndex: i)));
@@ -1395,6 +1463,7 @@ class GeidiGame extends FlameGame {
     if (owns(i)) {
       charIndex = i;
       hearts = me.hearts;
+      Save.write(charIndex: charIndex);
       return true;
     }
     if (straw < cast[i].price) return false;
@@ -1402,6 +1471,7 @@ class GeidiGame extends FlameGame {
     ownedMask |= 1 << i;
     charIndex = i;
     hearts = me.hearts;
+    Save.write(straw: straw, owned: ownedMask, charIndex: charIndex);
     return true;
   }
 
@@ -1504,6 +1574,11 @@ class GeidiGame extends FlameGame {
     _autoWalk = Uri.base.queryParameters['auto'] == '1';
     oldControls = Uri.base.queryParameters['ctl'] == 'old';
     level = buildLevel(levelIndex);
+    // what he earned last time: straw, the cast he bought, the one he picked
+    straw = Save.straw;
+    ownedMask = Save.ownedMask;
+    charIndex = Save.charIndex;
+    hearts = me.hearts;
     if (!audioEnabled) return;
     for (final n in ['jump', 'hoe', 'straw', 'stomp', 'hurt', 'win']) {
       _sfx[n] = AudioPlayer()..setReleaseMode(ReleaseMode.stop);
@@ -1950,6 +2025,7 @@ class GeidiGame extends FlameGame {
         streakT = 2.0 * me.streakMul;
         streakPop = 0.3;
         straw += streak >= 6 ? 3 : (streak >= 3 ? 2 : 1);
+        Save.write(straw: straw);
         _sparkle(level.coins[i]);
         _play('straw');
         _say('voice_straw');
@@ -2082,6 +2158,11 @@ class GeidiGame extends FlameGame {
     if (!dead && hx > level.flagX - 20) {
       finished = true;
       banner = 'عدينا!';
+      Save.write(
+          straw: straw,
+          owned: ownedMask,
+          charIndex: charIndex,
+          done: Save.doneMask | (1 << levelIndex));
       bannerT = 0;
       _play('win');
       _say('voice_win');
