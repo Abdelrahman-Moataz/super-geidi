@@ -2389,6 +2389,10 @@ class GeidiGame extends FlameGame {
     prevAttack = attackHeld;
 
     // gravity + vertical collision
+    // where his feet were before this step: a stomp is decided by coming down
+    // onto a bug from above, and by the time the collision has snapped him to
+    // the ground that history is gone
+    final prevHy = hy;
     // the way down is quicker than the way up: the arc has a peak he can aim at
     vy += (vy < 0 ? 2200.0 : 3960.0) * dt;
     hy += vy * dt;
@@ -2627,9 +2631,16 @@ class GeidiGame extends FlameGame {
       final hero = Offset(hx, hy - 34);
       final d = (ins - hero).distance;
       if (d < 40) {
-        if (vy > 120 && hy < ins.dy + 6) {
+        // he came down on it: falling, and his feet were above the bug's body
+        // before this step. The old test asked for vy > 120 at the moment of
+        // contact, but a bug standing on the ground means landing on the ground,
+        // and the ground has already set vy to 0 by now - so every real stomp
+        // fell through to the damage branch and the bug won.
+        final fromAbove = fallVy > 60 && prevHy <= iy + 8;
+        if (fromAbove) {
           killed.add(i);
           vy = -420;
+          onGround = false;
           hitStop = 0.07;
           _play('stomp');
           _say('voice_stomp');
