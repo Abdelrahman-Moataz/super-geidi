@@ -19,9 +19,10 @@ Future<void> main() async {
 // ------------------------------------------------------------- the save file
 // The only things that carry between sessions: the straw he has picked up, the
 // characters he has bought, the one he last picked, and which levels he has
-// finished. Everything else in a run is per-run. It is written on every change
-// rather than on exit, because a phone killed from the switcher never gets an
-// exit and a reloaded web tab never gets one either.
+// finished. Everything else in a run is per-run. A change marks the file dirty
+// and it is flushed to disk at the moments a run can end: the flag, the pause
+// panel, the shop, and the app going to the background. Writing the whole file
+// on every straw made cheap phones stutter mid-run for nothing.
 class Save {
   static const String _kStraw = 'sg.straw';
   static const String _kOwned = 'sg.owned';
@@ -37,6 +38,7 @@ class Save {
   static int done2Mask = 0; // one bit per finished level in الترعة
   static bool musicOn = true; // the sound switch, remembered
   static bool loaded = false;
+  static bool _dirty = false; // something changed since the last flush
   static SharedPreferences? _p;
 
   /// How many of this land's levels may be opened: one more than he has
@@ -91,14 +93,27 @@ class Save {
     if (done != null) Save.doneMask = done;
     if (done2 != null) Save.done2Mask = done2;
     if (music != null) Save.musicOn = music;
+    _dirty = true;
+  }
+
+  /// Puts the dirty file on disk. Called at the flag, when a panel opens, and
+  /// when the app leaves the foreground, so a kill from the switcher or a
+  /// closed tab still finds everything he earned.
+  static Future<void> flush() async {
     final p = _p;
-    if (p == null) return;
-    p.setInt(_kStraw, Save.straw);
-    p.setInt(_kOwned, Save.ownedMask);
-    p.setInt(_kChar, Save.charIndex);
-    p.setInt(_kDone, Save.doneMask);
-    p.setInt(_kDone2, Save.done2Mask);
-    p.setBool(_kMusic, Save.musicOn);
+    if (p == null || !_dirty) return;
+    _dirty = false;
+    try {
+      await p.setInt(_kStraw, Save.straw);
+      await p.setInt(_kOwned, Save.ownedMask);
+      await p.setInt(_kChar, Save.charIndex);
+      await p.setInt(_kDone, Save.doneMask);
+      await p.setInt(_kDone2, Save.done2Mask);
+      await p.setBool(_kMusic, Save.musicOn);
+    } catch (_) {
+      // a write that failed leaves the values in memory for the next attempt
+      _dirty = true;
+    }
   }
 }
 
@@ -272,13 +287,14 @@ class GamePage extends StatefulWidget {
   State<GamePage> createState() => _GamePageState();
 }
 
-class _GamePageState extends State<GamePage> {
+class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
   late final GeidiGame game;
   final Map<int, Offset> _pointers = {};
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     game = GeidiGame()
       ..levelIndex = widget.startLevelIndex
       ..land = widget.startLand;
@@ -287,6 +303,63 @@ class _GamePageState extends State<GamePage> {
     _selectLand = widget.startLand;
     _shopOpen = q['shop'] == '1' || widget.startShop;
     _loadFont();
+  }
+
+  // A phone that leaves the foreground may never come back, so the file goes to
+  // disk now; and the level stops with it, because a game that keeps stepping
+  // while hidden comes back with a frame worth several seconds in it.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      game.paused = _selectOpen || _shopOpen || _pauseOpen;
+      if (!game.paused) game.resumeMusic();
+      return;
+    }
+    Save.flush();
+    game.paused = true;
+    game.stopAllAudio();
+    game.pauseMusic();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    Save.flush();
+    // leaving the level must not leave its music playing over the home screen
+    game.stopAllAudio();
+    game.stopMusic();
+    game.disposeAudio();
+    super.dispose();
+  }
+
+  /// Android back never drops a level mid-run. It closes whatever panel is open,
+  /// or opens the pause panel, which is where leaving lives.
+  void _backPressed() {
+    if (_shopOpen && widget.fromHome) {
+      game.stopAllAudio();
+      game.stopMusic();
+      Navigator.of(context).pop();
+      return;
+    }
+    if (_shopOpen) {
+      setState(() => _shopOpen = false);
+      game.resumeMusic();
+      return;
+    }
+    if (_selectOpen) {
+      setState(() => _selectOpen = false);
+      game.resumeMusic();
+      return;
+    }
+    if (_pauseOpen) {
+      setState(() => _pauseOpen = false);
+      game.resumeMusic();
+      return;
+    }
+    game.stopAllAudio();
+    game.pauseMusic();
+    Save.flush();
+    setState(() => _pauseOpen = true);
   }
 
   Future<void> _loadFont() async {
@@ -320,7 +393,13 @@ class _GamePageState extends State<GamePage> {
   @override
   Widget build(BuildContext context) {
     game.paused = _selectOpen || _shopOpen || _pauseOpen;
-    return Scaffold(
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        _backPressed();
+      },
+      child: Scaffold(
         backgroundColor: const Color(0xFF0B0F14),
         body: Stack(
           children: [
@@ -340,7 +419,8 @@ class _GamePageState extends State<GamePage> {
             if (_pauseOpen) _pause(),
           ],
         ),
-      );
+      ),
+    );
   }
 
   // one small control inside the level: two bars, opens the pause panel
@@ -351,6 +431,7 @@ class _GamePageState extends State<GamePage> {
           onPressed: () {
             game.stopAllAudio();
             game.pauseMusic();
+            Save.flush();
             setState(() => _pauseOpen = true);
           },
           style: ElevatedButton.styleFrom(
@@ -1621,6 +1702,9 @@ class GeidiGame extends FlameGame {
   int levelIndex = 0;
   int land = 0; // 0 الحقل, 1 الترعة
   double t = 0;
+  // one number for the sway of an insect: the sprite, the hitbox and the
+  // movement all read it, so a bug can never be drawn somewhere it cannot hurt
+  static const double _insSway = 34;
 
   // hero
   double hx = 120, hy = 560, vx = 0, vy = 0;
@@ -1640,6 +1724,7 @@ class GeidiGame extends FlameGame {
       charIndex = i;
       hearts = me.hearts;
       Save.write(charIndex: charIndex);
+      Save.flush();
       return true;
     }
     if (straw < cast[i].price) return false;
@@ -1648,6 +1733,7 @@ class GeidiGame extends FlameGame {
     charIndex = i;
     hearts = me.hearts;
     Save.write(straw: straw, owned: ownedMask, charIndex: charIndex);
+    Save.flush();
     return true;
   }
 
@@ -1692,7 +1778,7 @@ class GeidiGame extends FlameGame {
 
   // feel: particles, screen nudge, straw streak, crate shake, shout pacing
   final List<_Spark> sparks = [];
-  double shake = 0, shakeAmp = 0;
+  double shake = 0, shakeAmp = 0, hitStop = 0;
   int streak = 0;
   double streakT = 0, streakPop = 0;
   double shoutCd = 0, splashCd = 0;
@@ -1782,8 +1868,47 @@ class GeidiGame extends FlameGame {
     _music!.play(AssetSource('music/desert_mystic.ogg'), volume: 0.32);
   }
 
+  bool _audioGone = false;
+
+  /// Frees every player and the recorded backdrop. Called when the game leaves
+  /// the widget tree and again when the page is disposed, so a level can never
+  /// keep playing over the home screen or leave twelve players behind.
+  void disposeAudio() {
+    if (_audioGone) return;
+    _audioGone = true;
+    for (final p in _sfx.values) {
+      try {
+        p.stop();
+      } catch (_) {}
+      try {
+        p.dispose();
+      } catch (_) {}
+    }
+    _sfx.clear();
+    final m = _music;
+    _music = null;
+    if (m != null) {
+      try {
+        m.stop();
+      } catch (_) {}
+      try {
+        m.dispose();
+      } catch (_) {}
+    }
+    _audioReady = false;
+  }
+
+  @override
+  void onRemove() {
+    disposeAudio();
+    _bgPic?.dispose();
+    _bgPic = null;
+    super.onRemove();
+  }
+
   void setSound(bool on) {
     Save.write(music: on);
+    Save.flush();
     if (on) {
       _startMusic();
     } else {
@@ -2047,6 +2172,15 @@ class GeidiGame extends FlameGame {
   void update(double dt) {
     super.update(dt);
     if (paused) return;
+    // a frame that comes back from the background can carry seconds of elapsed
+    // time in it; one step is never allowed to move him more than a 20th of a
+    // second, so nothing can throw him across the level or into a canal
+    if (dt > 0.05) dt = 0.05;
+    // hit stop: the world holds still for a beat when he lands a stomp
+    if (hitStop > 0) {
+      hitStop -= dt;
+      return;
+    }
     if (finished) {
       bannerT += dt;
       if (bannerT > 1.6) nextLevel();
@@ -2142,11 +2276,15 @@ class GeidiGame extends FlameGame {
       _play('hoe');
       _say('voice_attack');
     }
+    // let go of jump while he is still rising and the jump is cut short, so a
+    // tap hops and a hold goes full height
+    if (!jumpHeld && prevJump && vy < 0) vy *= 0.45;
     prevJump = jumpHeld;
     prevAttack = attackHeld;
 
     // gravity + vertical collision
-    vy += 2200 * dt;
+    // the way down is quicker than the way up: the arc has a peak he can aim at
+    vy += (vy < 0 ? 2200.0 : 3960.0) * dt;
     hy += vy * dt;
     final wasOnGround = onGround;
     final fallVy = vy;
@@ -2360,7 +2498,7 @@ class GeidiGame extends FlameGame {
       // run, and only within its own patch of field so the level keeps its shape
       final kind = i < level.insectKind.length ? level.insectKind[i] : 0;
       var off = insOff[i] ?? 0.0;
-      final wob = math.sin(t * 1.6 + i) * 34;
+      final wob = math.sin(t * 1.6 + i) * _insSway;
       final ix0 = level.insects[i].dx + wob + off;
       final toHero = hx - ix0;
       final dir = toHero.abs() < 6 ? 0.0 : (toHero > 0 ? 1.0 : -1.0);
@@ -2386,6 +2524,7 @@ class GeidiGame extends FlameGame {
         if (vy > 120 && hy < ins.dy + 6) {
           killed.add(i);
           vy = -420;
+          hitStop = 0.07;
           _play('stomp');
           _say('voice_stomp');
         } else if (swing > 0.05) {
@@ -2415,6 +2554,7 @@ class GeidiGame extends FlameGame {
           charIndex: charIndex,
           done: land == 0 ? Save.doneMask | (1 << levelIndex) : null,
           done2: land == 1 ? Save.done2Mask | (1 << levelIndex) : null);
+      Save.flush();
       bannerT = 0;
       _play('win');
       _say('voice_win');
@@ -2486,7 +2626,7 @@ class GeidiGame extends FlameGame {
   // verification hook: where the insects are right now
   List<double> debugInsectXs() => [
         for (var i = 0; i < level.insects.length; i++)
-          level.insects[i].dx + math.sin(t * 1.6 + i) * 34 + (insOff[i] ?? 0.0)
+          level.insects[i].dx + math.sin(t * 1.6 + i) * _insSway + (insOff[i] ?? 0.0)
       ];
 
   // verification hook: take a death through the same path a real one takes
@@ -2845,7 +2985,7 @@ class GeidiGame extends FlameGame {
     for (var i = 0; i < level.insects.length; i++) {
       if (killed.contains(i)) continue;
       final kind = i < level.insectKind.length ? level.insectKind[i] : 0;
-      final ix = level.insects[i].dx + math.sin(t * 1.6 + i) * 70 + (insOff[i] ?? 0.0);
+      final ix = level.insects[i].dx + math.sin(t * 1.6 + i) * _insSway + (insOff[i] ?? 0.0);
       double iy = level.insects[i].dy;
       if (kind == 1) {
         iy -= math.sin(t * 4.0 + i).abs() * 52.0;
