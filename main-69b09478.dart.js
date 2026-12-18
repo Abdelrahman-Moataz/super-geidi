@@ -24383,7 +24383,7 @@ for(s=0;s<a.length;++s){r=a.key(s)
 r.toString
 q.push(r)}return q},
 aAD(){var s
-try{v.G.open("https://github.com/Abdelrahman-Moataz/super-geidi/releases/download/latest-apk/supergeidi.apk","_blank")}catch(s){}},
+try{v.G.open("https://github.com/Abdelrahman-Moataz/super-geidi/releases/download/latest-apk/supergeidi.apk","_self")}catch(s){}},
 ad0(a){var s
 try{v.G.navigator.vibrate(a)}catch(s){}},
 awk(a){var s=a.length
