@@ -63,7 +63,6 @@ flutter:
   assets:
     - assets/fonts/
     - assets/sfx/
-    - assets/voice/
     - assets/music/
   fonts:
     - family: Cairo

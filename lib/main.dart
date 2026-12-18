@@ -2047,6 +2047,14 @@ class GeidiGame extends FlameGame {
     'voice_straw': 3.4, 'voice_jump': 2.4, 'voice_attack': 2.8,
     'voice_stomp': 1.8, 'voice_milestone': 6.0, 'voice_win': 1.5,
   };
+  /// The spoken lines that ship in this build. The Play candidate is built
+  /// from this branch with the set empty: the six Egyptian lines were made
+  /// with a text-to-speech service whose terms do not cover publishing them
+  /// inside a game, so they cannot go to Google Play until they are replaced
+  /// with cleared recordings or a paid voice tier. With the set empty the
+  /// game keeps every sound effect and the music, and the character is silent.
+  static const List<String> _voiceNames = <String>[];
+
   static const Map<String, int> _voicePri = {
     'voice_straw': 0, 'voice_jump': 1, 'voice_attack': 1, 'voice_stomp': 1,
     'voice_milestone': 2, 'voice_win': 3,
@@ -2066,7 +2074,7 @@ class GeidiGame extends FlameGame {
     for (final n in ['jump', 'hoe', 'straw', 'stomp', 'hurt', 'win']) {
       _sfx[n] = AudioPlayer()..setReleaseMode(ReleaseMode.stop);
     }
-    for (final n in ['voice_jump', 'voice_attack', 'voice_straw', 'voice_stomp', 'voice_win', 'voice_milestone']) {
+    for (final n in _voiceNames) {
       _sfx[n] = AudioPlayer()..setReleaseMode(ReleaseMode.stop);
     }
     _audioReady = true;
@@ -2224,6 +2232,7 @@ class GeidiGame extends FlameGame {
   }
 
   Future<void> _say(String name) async {
+    if (!_voiceNames.contains(name)) return;
     if (!_audioReady) return;
     if (!Save.musicOn) return;
     final p = _sfx[name];
