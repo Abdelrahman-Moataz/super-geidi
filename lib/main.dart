@@ -159,8 +159,14 @@ class GamePage extends StatefulWidget {
   /// pushed from the home page, so رجوع goes back to it instead of closing a panel
   final bool fromHome;
   final bool startShop;
+  final int startLevelIndex;
   final bool startSelect;
-  const GamePage({super.key, this.fromHome = false, this.startShop = false, this.startSelect = false});
+  const GamePage(
+      {super.key,
+      this.fromHome = false,
+      this.startShop = false,
+      this.startSelect = false,
+      this.startLevelIndex = 0});
   @override
   State<GamePage> createState() => _GamePageState();
 }
@@ -172,7 +178,7 @@ class _GamePageState extends State<GamePage> {
   @override
   void initState() {
     super.initState();
-    game = GeidiGame();
+    game = GeidiGame()..levelIndex = widget.startLevelIndex;
     final q = Uri.base.queryParameters;
     _selectOpen = q['sel'] == '1' || widget.startSelect;
     _shopOpen = q['shop'] == '1' || widget.startShop;
@@ -284,6 +290,12 @@ class _GamePageState extends State<GamePage> {
                           fontSize: 30,
                           color: Colors.white,
                           fontWeight: FontWeight.w700)),
+                  const SizedBox(height: 6),
+                  Text('مرحلة ${game.levelIndex + 1}',
+                      style: const TextStyle(
+                          fontFamily: 'Cairo',
+                          fontSize: 18,
+                          color: Color(0xFFFFE7A8))),
                   const SizedBox(height: 22),
                   SizedBox(
                       width: 240,
@@ -591,12 +603,14 @@ class _GamePageState extends State<GamePage> {
     );
   }
 
-  // one card, one index: the tap closure must own the number it starts
+  // one card, one index: the tap opens a page that starts on that level, so
+  // the level cannot be lost between the tap and the first frame
   Widget _levelButton(int i) => Padding(
         padding: const EdgeInsets.only(left: 10),
         child: _levelCard('${i + 1}', true, () {
-          game.startLevel(i);
-          setState(() => _selectOpen = false);
+          game.stopAllAudio();
+          Navigator.of(context).pushReplacement(MaterialPageRoute(
+              builder: (_) => GamePage(startLevelIndex: i)));
         }),
       );
 
@@ -668,8 +682,8 @@ class _GamePageState extends State<GamePage> {
       );
 
   Widget _landCard(String name) => SizedBox(
-        width: 230,
-        height: 66,
+        width: 166,
+        height: 54,
         child: Container(
         decoration: BoxDecoration(
           color: const Color(0xFF1A1712),
