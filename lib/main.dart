@@ -1585,6 +1585,8 @@ Level buildLevel(int index, [int land = 0]) {
   final lv = Level(index, land);
   if (land == 1) {
     _canalLayout(lv);
+  } else if (land == 2) {
+    _granLayout(lv);
   } else {
   switch (index % fieldLevelCount) {
     case 0:
@@ -1779,6 +1781,119 @@ void _planksAcross(Level lv, double x0, double x1, int n) {
   final w = span / n + 26.0;
   for (var i = 0; i < n; i++) {
     lv.planks.add([x0 + span * (i + 0.5) / n, 560.0, w]);
+  }
+}
+
+// الجرن — the threshing yard. No planks and no long water: the ground is dry
+// and solid, and what makes it its own land is the straw fires that flare up
+// on the yard floor. Each patch smokes before it burns and lies as ash after,
+// so the way through is to watch one cycle and then run on the ash.
+void _granLayout(Level lv) {
+  switch (lv.index % fieldLevelCount) {
+    case 0:
+      // مرحلة 1 — wide open floor, two narrow cuts, three straw fires spaced
+      // so he meets the first one alone on flat ground with nothing else moving
+      lv.ground.addAll([
+        [-1150.0, 520.0],
+        [660.0, 1240.0],
+        [1380.0, 1980.0],
+        [2120.0, 2760.0],
+      ]);
+      lv.water.addAll([
+        [520.0, 660.0],
+        [1240.0, 1380.0],
+        [1980.0, 2120.0],
+      ]);
+      lv.platforms.addAll([
+        [760.0, 440.0, 140.0],
+        [1480.0, 430.0, 140.0],
+        [2200.0, 440.0, 140.0],
+      ]);
+      lv.crates.addAll([const Offset(430, 410), const Offset(1700, 410)]);
+      lv.crateKind.addAll([0, 2]);
+      lv.insects.addAll([
+        const Offset(900, 542),
+        const Offset(1150, 542),
+        const Offset(1600, 542),
+        const Offset(2400, 542),
+      ]);
+      lv.insectKind.addAll([0, 1, 0, 0]);
+      lv.endX = 2760.0;
+      break;
+    case 1:
+      // مرحلة 2 — the yard narrows: shorter runs between the cuts, a fire on
+      // the far side of each landing so he lands and reads it before moving
+      lv.ground.addAll([
+        [-1150.0, 460.0],
+        [600.0, 1080.0],
+        [1220.0, 1700.0],
+        [1840.0, 2320.0],
+        [2460.0, 2960.0],
+      ]);
+      lv.water.addAll([
+        [460.0, 600.0],
+        [1080.0, 1220.0],
+        [1700.0, 1840.0],
+        [2320.0, 2460.0],
+      ]);
+      lv.platforms.addAll([
+        [700.0, 435.0, 120.0],
+        [1320.0, 430.0, 120.0],
+        [1940.0, 435.0, 120.0],
+        [2600.0, 430.0, 120.0],
+      ]);
+      lv.crates.addAll([const Offset(380, 410), const Offset(1560, 410)]);
+      lv.crateKind.addAll([2, 0]);
+      lv.insects.addAll([
+        const Offset(800, 542),
+        const Offset(1300, 542),
+        const Offset(1450, 520),
+        const Offset(2050, 542),
+        const Offset(2700, 542),
+      ]);
+      lv.insectKind.addAll([1, 0, 2, 0, 1]);
+      lv.endX = 2960.0;
+      break;
+    default:
+      // مرحلة 3 — the long yard: a raised stair over the middle cut, fires on
+      // both landings of every cut, and flyers over the open floor
+      lv.ground.addAll([
+        [-1150.0, 420.0],
+        [560.0, 900.0],
+        [1040.0, 1380.0],
+        [1520.0, 1860.0],
+        [2000.0, 2340.0],
+        [2480.0, 3200.0],
+      ]);
+      lv.water.addAll([
+        [420.0, 560.0],
+        [900.0, 1040.0],
+        [1380.0, 1520.0],
+        [1860.0, 2000.0],
+        [2340.0, 2480.0],
+      ]);
+      lv.platforms.addAll([
+        [700.0, 450.0, 110.0],
+        [820.0, 370.0, 110.0],
+        [1180.0, 440.0, 110.0],
+        [1660.0, 450.0, 110.0],
+        [2140.0, 440.0, 110.0],
+        [2620.0, 435.0, 110.0],
+      ]);
+      lv.crates.addAll([const Offset(340, 410), const Offset(860, 220), const Offset(2900, 410)]);
+      lv.crateKind.addAll([1, 3, 0]);
+      lv.insects.addAll([
+        const Offset(760, 542),
+        const Offset(1000, 520),
+        const Offset(1300, 542),
+        const Offset(1750, 542),
+        const Offset(2200, 520),
+        const Offset(2700, 542),
+        const Offset(3000, 542),
+      ]);
+      lv.insectKind.addAll([0, 2, 1, 0, 2, 1, 0]);
+      lv.endX = 3200.0;
+      break;
   }
 }
 
