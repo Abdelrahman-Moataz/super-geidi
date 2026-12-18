@@ -403,14 +403,16 @@ class _HomePageState extends State<HomePage> {
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 16),
+                // tight enough that the three rows fit a 414 px landscape
+                // phone without the last one hanging off the bottom
+                padding: const EdgeInsets.fromLTRB(20, 2, 20, 8),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     geidiButton('ابدأ اللعبة',
                         primary: true,
                         onTap: () => _open(const GamePage(fromHome: true))),
-                    const SizedBox(height: 10),
+                    const SizedBox(height: 8),
                     Row(
                       children: [
                         Expanded(
@@ -430,8 +432,11 @@ class _HomePageState extends State<HomePage> {
                     // here, pointing at the fixed download, so there is only
                     // ever one page to remember.
                     if (kIsWeb) ...[
-                      const SizedBox(height: 10),
-                      geidiButton('نزّل للأندرويد', onTap: dl.openApk),
+                      const SizedBox(height: 6),
+                      SizedBox(
+                        height: 40,
+                        child: geidiButton('نزّل للأندرويد', onTap: dl.openApk),
+                      ),
                     ],
                   ],
                 ),
