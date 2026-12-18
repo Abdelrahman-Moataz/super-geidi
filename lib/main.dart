@@ -1378,7 +1378,10 @@ void drawGeidi(
     c.save();
     if (me.carry == 0) {
       c.translate(13, -46);
-      c.rotate(swing > 0 ? -0.9 + _swingArc(swing) : hoeTilt);
+      final runSwing = moving ? math.sin(phase + math.pi) * 0.55 : 0.0;
+      c.rotate(swing > 0
+          ? -0.9 + _swingArc(swing) + runSwing * 0.55
+          : hoeTilt + runSwing);
       c.drawRect(Rect.fromCenter(center: const Offset(0, 17), width: 7, height: 60), edge);
       c.drawRect(Rect.fromCenter(center: const Offset(0, 17), width: 5, height: 58),
           Paint()..color = const Color(0xFF9E6B38));
@@ -2655,7 +2658,7 @@ class GeidiGame extends FlameGame {
     }
     // let go of jump while he is still rising and the jump is cut short, so a
     // tap hops and a hold goes full height
-    if (!jumpHeld && prevJump && vy < 0) vy *= 0.45;
+    if (!jumpHeld && prevJump && vy < 0) vy *= 0.34;
     prevJump = jumpHeld;
     prevAttack = attackHeld;
 
@@ -3229,14 +3232,14 @@ class GeidiGame extends FlameGame {
                 center: Offset(ox + 30, groundY + 8), width: 104, height: 20),
             Paint()..color = const Color(0x59000000));
         final trunk = Path()
-          ..moveTo(base.dx - 12, base.dy)
-          ..quadraticBezierTo(base.dx - 2 + lean * 0.5, groundY - oh * 0.5,
-              crown.dx - 7, crown.dy)
-          ..lineTo(crown.dx + 7, crown.dy)
-          ..quadraticBezierTo(base.dx + 8 + lean * 0.5, groundY - oh * 0.5,
-              base.dx + 12, base.dy)
+          ..moveTo(base.dx - 16, base.dy)
+          ..quadraticBezierTo(base.dx - 4 + lean * 0.5, groundY - oh * 0.5,
+              crown.dx - 9, crown.dy)
+          ..lineTo(crown.dx + 9, crown.dy)
+          ..quadraticBezierTo(base.dx + 10 + lean * 0.5, groundY - oh * 0.5,
+              base.dx + 16, base.dy)
           ..close();
-        c.drawPath(trunk, Paint()..color = const Color(0xFF7A5230));
+        c.drawPath(trunk, Paint()..color = const Color(0xFF5E3A1E));
         final ring = Paint()
           ..color = const Color(0xFF5E3D22)
           ..strokeWidth = 2.5;
@@ -3606,66 +3609,46 @@ class GeidiGame extends FlameGame {
   Color _darken(Color col, double t) => Color.lerp(col, const Color(0xFF000000), t)!;
 
   void _drawHills(Canvas c) {
+    // One flat, desaturated band at the horizon. The sky above it is empty on
+    // purpose: everything he can collide with has to be the loudest thing on
+    // the screen, and a busy backdrop is what made the palm disappear into it.
     final p = fieldPal;
-    var x = (_viewX - 300) - (_viewX - 300) % 200;
-    while (x < _viewX + _viewW + 300) {
-      c.drawCircle(Offset(x, groundY - 20), 120, Paint()..color = p.hillA);
-      c.drawCircle(Offset(x + 60, groundY - 4), 96, Paint()..color = p.hillB);
-      x += 200;
-    }
+    final far = _lighten(p.hillA, 0.5);
+    c.drawRect(Rect.fromLTWH(_viewX - 400, groundY - 34, _viewW + 800, 34),
+        Paint()..color = far);
+    c.drawRect(Rect.fromLTWH(_viewX - 400, groundY - 40, _viewW + 800, 7),
+        Paint()..color = _lighten(far, 0.25));
   }
 
   void _drawDecor(Canvas c) {
-    final p = fieldPal;
-    final from = _viewX - 250;
-    final to = _viewX + _viewW + 250;
-
-    var x = from - from % 340;
-    while (x < to) {
-      _palm(c, x, 235.0 + ((x.abs() * 3).toInt() % 65), 1.15);
-      x += 340;
+    // Far away, small, low and washed out: a couple of houses on the horizon
+    // and nothing else. The field, the canal and the obstacles are the only
+    // things at full contrast, which is what makes them readable at a glance.
+    var x = _viewX - 300;
+    x -= x % 460;
+    while (x < _viewX + _viewW + 300) {
+      _farHouse(c, x, 1.0);
+      _farHouse(c, x + 150, 0.72);
+      x += 460;
     }
+  }
 
-    x = from - from % 340;
-    while (x < to) {
-      _canePatch(c, x, x + 120);
-      x += 340;
-    }
-
-    final leaf = p.tree;
-    x = from - from % 190;
-    while (x < to) {
-      c.drawRect(Rect.fromCenter(center: Offset(x, groundY - 84), width: 12, height: 120),
-          Paint()..color = const Color(0xFF7A5433));
-      c.drawCircle(Offset(x, groundY - 168), 56, Paint()..color = leaf);
-      c.drawCircle(Offset(x - 34, groundY - 144), 40, Paint()..color = _lighten(leaf, 0.1));
-      c.drawCircle(Offset(x + 32, groundY - 136), 33, Paint()..color = _darken(leaf, 0.08));
-      x += 190;
-    }
-
-    _house(c, 300);
-
-    x = from - from % 120;
-    while (x < to) {
-      if ((x.abs() / 120).floor() % 2 == 0) {
-        _canePatch(c, x, x + 60);
-      } else {
-        for (var i = 0; i < 5; i++) {
-          c.drawRect(Rect.fromCenter(center: Offset(x + i * 8, groundY - 19), width: 3, height: 38),
-              Paint()..color = const Color(0xFFF0CC57));
-          c.drawCircle(Offset(x + i * 8, groundY - 42), 5,
-              Paint()..color = const Color(0xFFFFE061));
-        }
-      }
-      x += 120;
-    }
-
-    _fence(c, from, to);
-
-    for (final hx in const [760.0, 1150.0, 1880.0]) {
-      if (hx < from - 60 || hx > to + 60) continue;
-      _haystack(c, hx);
-    }
+  void _farHouse(Canvas c, double x, double sc) {
+    final wall = Paint()..color = const Color(0x6690A07E);
+    final roof = Paint()..color = const Color(0x66808E6E);
+    final base = groundY - 4;
+    c.drawRect(
+        Rect.fromLTWH(x - 26 * sc, base - 34 * sc, 52 * sc, 34 * sc), wall);
+    c.drawPath(
+        Path()
+          ..moveTo(x - 32 * sc, base - 34 * sc)
+          ..lineTo(x, base - 54 * sc)
+          ..lineTo(x + 32 * sc, base - 34 * sc)
+          ..close(),
+        roof);
+    c.drawRect(
+        Rect.fromLTWH(x - 6 * sc, base - 18 * sc, 12 * sc, 18 * sc),
+        Paint()..color = const Color(0x55493A2A));
   }
 
   void _palm(Canvas c, double x, double h, double sc) {
@@ -4829,7 +4812,10 @@ void drawHeroReal(
       // the hoe sits in this hand
       c.save();
       c.translate(hand.dx, hand.dy);
-      c.rotate(swing > 0 ? -1.1 + _swingArc(swing) : -0.32);
+      final runSwing = moving ? math.sin(phase + math.pi) * 0.55 : 0.0;
+      c.rotate(swing > 0
+          ? -1.1 + _swingArc(swing) + runSwing * 0.55
+          : -0.32 + runSwing);
       c.drawRect(Rect.fromCenter(center: const Offset(0, 20), width: 5, height: 66),
           Paint()..color = const Color(0xFF7A5230));
       c.save();

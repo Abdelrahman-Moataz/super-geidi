@@ -51,6 +51,10 @@ android {
 
     buildTypes {
         release {
+            // R8 shrinking needs more heap than this box can spare and the build
+            // never finishes inside it; off costs 4 MB of APK and nothing else.
+            isMinifyEnabled = false
+            isShrinkResources = false
             signingConfig = if (keystorePropsFile.exists())
                 signingConfigs.getByName("release")
             else signingConfigs.getByName("debug")
