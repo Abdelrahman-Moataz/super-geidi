@@ -180,8 +180,26 @@ class GeidiApp extends StatelessWidget {
 // ------------------------------------------------------- turn the phone
 // One line, one clear picture, a plain background. No screenshot of text and
 // no asset: it is a glyph and a sentence, so it is sharp at any size.
-class RotateGate extends StatelessWidget {
+class RotateGate extends StatefulWidget {
   const RotateGate({super.key});
+
+  @override
+  State<RotateGate> createState() => _RotateGateState();
+}
+
+class _RotateGateState extends State<RotateGate> {
+  // the gate sits above the pages, so it loads the game's font itself: without
+  // this the one line that matters is drawn in whatever the browser falls back
+  // to, which is exactly the "this looks like an error page" problem
+  @override
+  void initState() {
+    super.initState();
+    final loader = FontLoader('Cairo')
+      ..addFont(rootBundle.load('assets/fonts/Cairo.ttf'));
+    loader.load().then((_) {
+      if (mounted) setState(() {});
+    }).catchError((_) {});
+  }
 
   @override
   Widget build(BuildContext context) {
