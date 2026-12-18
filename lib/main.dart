@@ -2165,7 +2165,10 @@ class GeidiGame extends FlameGame {
     final portrait = sz.height > sz.width;
     return portrait
         ? (sz.height * 0.205).clamp(138.0, 186.0)
-        : (sz.height * 0.225).clamp(92.0, 160.0);
+        // landscape: a little taller than it was, because a 92 px tray could not
+        // hold a button and the word under it, and the word was cut off by the
+        // bottom edge of the screen
+        : (sz.height * 0.26).clamp(104.0, 170.0);
   }
 
   double _viewWidth(Size sz) => sz.height > sz.width ? 640.0 : 1180.0;
@@ -2181,14 +2184,16 @@ class GeidiGame extends FlameGame {
 
   List<_Btn> _buttons(Size sz) {
     final band = _bandHeight(sz);
+    final portrait = sz.height > sz.width;
     final trayTop = sz.height - band;
     // Two buttons on each side. The radius is the largest that still leaves a
-    // gap between the pair and a margin to the screen edge, so the row stays
-    // even in portrait and in landscape.
+    // gap between the pair, a margin to the screen edge, and room under the
+    // button for its word inside the tray.
     const gap = 10.0, edge = 10.0;
-    var r = math.min(band * 0.34, (sz.width / 2 - 2 * edge - gap) / 4);
+    var r = math.min(band * (portrait ? 0.34 : 0.30),
+        (sz.width / 2 - 2 * edge - gap) / 4);
     r = r.clamp(19.0, 50.0);
-    final cy = trayTop + band * 0.42;
+    final cy = trayTop + band * (portrait ? 0.42 : 0.40);
     final x1 = edge + r;
     final x2 = edge + 3 * r + gap;
     return [
@@ -2204,9 +2209,11 @@ class GeidiGame extends FlameGame {
     final band = _bandHeight(sz);
     final trayTop = sz.height - band;
     const edge = 10.0, gap = 10.0;
-    final rr = math.min(band * 0.375, (sz.width * 0.5 - 2 * edge - gap) / 2).clamp(22.0, 63.0);
+    final portrait = sz.height > sz.width;
+    final rr = math.min(band * (portrait ? 0.375 : 0.34),
+        (sz.width * 0.5 - 2 * edge - gap) / 2).clamp(22.0, 63.0);
     if (stickOrigin != Offset.zero) return (stickOrigin, rr);
-    return (Offset(edge + rr, trayTop + band * 0.44), rr);
+    return (Offset(edge + rr, trayTop + band * (portrait ? 0.44 : 0.42)), rr);
   }
 
   // The stick belongs to the thumb that started it: the ring appears under that
@@ -3534,7 +3541,11 @@ class GeidiGame extends FlameGame {
             ..close(), blade);
           break;
       }
-      _text(c, b.caption, Offset(b.c.dx, b.c.dy + b.r + 4), 15,
+      // the word under a button stays inside the screen, whatever the tray
+      // numbers do later: it was drawn past the bottom edge and read as half a
+      // word in landscape
+      final capY = math.min(b.c.dy + b.r + 4, sz.height - 24);
+      _text(c, b.caption, Offset(b.c.dx, capY), 15,
           const Color(0xCCFFFFFF), align: TextAlign.center, maxWidth: 120);
     }
 
