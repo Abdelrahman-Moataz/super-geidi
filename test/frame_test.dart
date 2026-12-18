@@ -11,7 +11,7 @@ Future<void> pumpFor(WidgetTester tester, int frames) async {
 
 void main() {
   testWidgets('frames', (tester) async {
-    tester.view.physicalSize = const Size(390, 844);
+    tester.view.physicalSize = const Size(844, 390);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
 
@@ -48,10 +48,28 @@ void main() {
     await pumpFor(tester, 45);
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/3_power_hud.png'));
 
+  });
+
+  // The shop is reached from the front door now, not from a button in the game,
+  // so this is its own test: home on, tap الدكان, buy one character end to end.
+  testWidgets('shop through the front door', (tester) async {
+    tester.view.physicalSize = const Size(844, 390);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    app.GeidiGame.audioEnabled = false;
+    // the test above leaves this off, and tests in a file share statics
+    app.GamePage.homeEnabled = true;
+    addTearDown(() => app.GamePage.homeEnabled = true);
+    await tester.pumpWidget(const app.GeidiApp());
+    await pumpFor(tester, 60);
+
     await tester.tap(find.text('الدكان'));
-    await pumpFor(tester, 4);
+    await pumpFor(tester, 20);
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('goldens/4_shop.png'));
 
+    final st = tester.state(find.byType(app.GamePage)) as dynamic;
+    final g = st.game as app.GeidiGame;
     // a purchase end to end: 60 قش buys حمدي at 15, switches to him, keeps 45
     g.straw = 60;
     await pumpFor(tester, 2);

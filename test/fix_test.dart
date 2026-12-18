@@ -9,8 +9,23 @@ Future<void> frames(WidgetTester tester, int n) async {
   tester.takeException();
 }
 
+// The Cairo font finishes loading through a platform message. In a fake-async
+// test that can land after the tree is torn down, and Flutter reports the
+// leftover font-change callback as "an animation is still running". Let real
+// async run once and pump, so the callback fires inside the test.
+Future<void> settle(WidgetTester tester) async {
+  // Dispose the tree inside the test, then let real async run so the pending
+  // font-change callback fires while the binding is still watching, not after.
+  await tester.pumpWidget(const SizedBox());
+  for (var i = 0; i < 4; i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
+    await tester.pump(const Duration(milliseconds: 16));
+    tester.takeException();
+  }
+}
+
 Future<dynamic> start(WidgetTester tester) async {
-  tester.view.physicalSize = const Size(390, 844);
+  tester.view.physicalSize = const Size(844, 390);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
   app.GeidiGame.audioEnabled = false;
@@ -24,9 +39,10 @@ Future<dynamic> start(WidgetTester tester) async {
 void main() {
   testWidgets('the stick keeps its thumb outside the tray', (tester) async {
     final g = await start(tester);
-    final gesture = await tester.startGesture(const Offset(70, 720));
+    // landscape: the thumbstick sits in the bottom-left corner of a 844x390 screen
+    final gesture = await tester.startGesture(const Offset(40, 336));
     await frames(tester, 4);
-    await gesture.moveTo(const Offset(210, 620));
+    await gesture.moveTo(const Offset(130, 276));
     await frames(tester, 4);
     print('ANALOG-OUTSIDE=${g.analog}');
     expect(g.analog, greaterThan(0.5));
@@ -34,6 +50,7 @@ void main() {
     await frames(tester, 3);
     print('ANALOG-RELEASED=${g.analog}');
     expect(g.analog, 0);
+    await settle(tester);
   });
 
   testWidgets('insects come for him', (tester) async {
@@ -46,6 +63,7 @@ void main() {
     print('INSECT dist ${d0.toStringAsFixed(1)} -> ${d1.toStringAsFixed(1)}');
     expect(d1, lessThan(d0));
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/insects.png'));
+    await settle(tester);
   });
 
   testWidgets('death stops him and does not pass the level', (tester) async {
