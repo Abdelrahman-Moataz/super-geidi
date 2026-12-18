@@ -11,7 +11,7 @@ Future<void> frames(WidgetTester tester, int n) async {
 
 void main() {
   testWidgets('level', (tester) async {
-    tester.view.physicalSize = const Size(390, 844);
+    tester.view.physicalSize = const Size(844, 390);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     app.GeidiGame.audioEnabled = false;
@@ -27,13 +27,15 @@ void main() {
   });
 
   testWidgets('shop', (tester) async {
-    tester.view.physicalSize = const Size(390, 1780);
+    tester.view.physicalSize = const Size(844, 390);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     app.GeidiGame.audioEnabled = false;
-    app.GamePage.homeEnabled = false;
+    // the level shot above turns the front door off; statics are shared per file
+    app.GamePage.homeEnabled = true;
+    addTearDown(() => app.GamePage.homeEnabled = true);
     await tester.pumpWidget(const app.GeidiApp());
-    await frames(tester, 40);
+    await frames(tester, 60);
     await tester.tap(find.text('الدكان'));
     await frames(tester, 30);
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/shop.png'));

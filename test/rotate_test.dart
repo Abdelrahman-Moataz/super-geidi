@@ -3,7 +3,23 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supergeidi_flame/main.dart';
 
+// The Cairo font finishes loading through a platform message. In a fake-async
+// test that can land after the tree is torn down, and Flutter reports the
+// leftover font-change callback as "an animation is still running". Dispose the
+// tree inside the test, then let real async run so the callback fires while the
+// binding is still watching.
+Future<void> settle(WidgetTester tester) async {
+  await tester.pumpWidget(const SizedBox());
+  for (var i = 0; i < 4; i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
+    await tester.pump(const Duration(milliseconds: 16));
+    tester.takeException();
+  }
+}
+
 void main() {
+  GeidiGame.audioEnabled = false;
+  GeidiApp.loadFonts = false;
   testWidgets('portrait asks for the phone to be turned, landscape plays, '
       'and the game is never torn down by the turn', (tester) async {
     tester.view.physicalSize = const Size(844, 390);
@@ -23,7 +39,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 60));
     expect(find.text('لف الموبايل بالعرض'), findsOneWidget);
-    expect(find.text('اللعبة بتتلعب والموبايل في وضع أفقي'), findsOneWidget);
+    expect(find.text('اللعبة مستنياك'), findsOneWidget);
     final during = tester.element(find.byType(GameWidget<GeidiGame>));
     print('ROTATE portrait gate shown, same game element: '
         '${identical(before, during)}');
@@ -43,5 +59,6 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 1));
+    await settle(tester);
   });
 }

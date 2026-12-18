@@ -142,6 +142,13 @@ class Save {
 }
 
 class GeidiApp extends StatelessWidget {
+  /// Tests turn this off. The Cairo font finishes loading through a platform
+  /// message, and in a fake-async widget test that message can arrive after the
+  /// tree is torn down, where Flutter reports the leftover callback as "an
+  /// animation is still running". Goldens keep it on, because they need the real
+  /// typeface.
+  static bool loadFonts = true;
+
   const GeidiApp({super.key});
 
   @override
@@ -330,6 +337,7 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _loadFont() async {
+    if (!GeidiApp.loadFonts) return;
     final loader = FontLoader('Cairo')
       ..addFont(rootBundle.load('assets/fonts/Cairo.ttf'));
     await loader.load();
@@ -565,6 +573,7 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
   }
 
   Future<void> _loadFont() async {
+    if (!GeidiApp.loadFonts) return;
     final loader = FontLoader('Cairo')
       ..addFont(rootBundle.load('assets/fonts/Cairo.ttf'));
     await loader.load();
@@ -4431,6 +4440,7 @@ class _RosterPageState extends State<RosterPage> {
   }
 
   Future<void> _loadFont() async {
+    if (!GeidiApp.loadFonts) return;
     final loader = FontLoader('Cairo')
       ..addFont(rootBundle.load('assets/fonts/Cairo.ttf'));
     await loader.load();
@@ -5002,6 +5012,7 @@ class _ComparePageState extends State<ComparePage>
   }
 
   Future<void> _loadFont() async {
+    if (!GeidiApp.loadFonts) return;
     final loader = FontLoader('Cairo')
       ..addFont(rootBundle.load('assets/fonts/Cairo.ttf'));
     await loader.load();
@@ -5111,6 +5122,7 @@ class _DirPageState extends State<DirPage> with SingleTickerProviderStateMixin {
   }
 
   Future<void> _loadFont() async {
+    if (!GeidiApp.loadFonts) return;
     final loader = FontLoader('Cairo')
       ..addFont(rootBundle.load('assets/fonts/Cairo.ttf'));
     await loader.load();

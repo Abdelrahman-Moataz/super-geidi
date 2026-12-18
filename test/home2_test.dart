@@ -11,7 +11,7 @@ Future<void> frames(WidgetTester tester, int n) async {
 
 void main() {
   testWidgets('home, then start, then shop, then back', (tester) async {
-    tester.view.physicalSize = const Size(390, 844);
+    tester.view.physicalSize = const Size(844, 390);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     app.GeidiGame.audioEnabled = false;
@@ -29,7 +29,7 @@ void main() {
   });
 
   testWidgets('shop from home and back', (tester) async {
-    tester.view.physicalSize = const Size(390, 844);
+    tester.view.physicalSize = const Size(844, 390);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     app.GeidiGame.audioEnabled = false;

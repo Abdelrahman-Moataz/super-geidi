@@ -10,7 +10,7 @@ Future<void> frames(WidgetTester tester, int n) async {
 }
 
 Future<dynamic> start(WidgetTester tester) async {
-  tester.view.physicalSize = const Size(390, 844);
+  tester.view.physicalSize = const Size(844, 390);
   tester.view.devicePixelRatio = 1.0;
   addTearDown(tester.view.reset);
   app.GeidiGame.audioEnabled = false;
@@ -19,6 +19,21 @@ Future<dynamic> start(WidgetTester tester) async {
   await frames(tester, 60);
   final st = tester.state(find.byType(app.GamePage)) as dynamic;
   return st.game as app.GeidiGame;
+}
+
+// The Cairo font finishes loading through a platform message. In a fake-async
+// test that can land after the tree is torn down, and Flutter reports the
+// leftover font-change callback as "an animation is still running". Let real
+// async run once and pump, so the callback fires inside the test.
+Future<void> settle(WidgetTester tester) async {
+  // Dispose the tree inside the test, then let real async run so the pending
+  // font-change callback fires while the binding is still watching, not after.
+  await tester.pumpWidget(const SizedBox());
+  for (var i = 0; i < 4; i++) {
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 120)));
+    await tester.pump(const Duration(milliseconds: 16));
+    tester.takeException();
+  }
 }
 
 void main() {
@@ -46,8 +61,6 @@ void main() {
     }
     print('BLINK hidden=$hidden shown=$shown');
     expect(g.hx, lessThan(before));
-    await tester.pumpWidget(const SizedBox());
-    await tester.pump(const Duration(milliseconds: 32));
-    tester.takeException();
+    await settle(tester);
   });
 }
