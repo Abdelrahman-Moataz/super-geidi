@@ -221,24 +221,6 @@ class _GamePageState extends State<GamePage> {
                 child: GameWidget(game: game),
               ),
             ),
-            if (!_selectOpen && !_shopOpen)
-              Positioned(
-                top: 96,
-                left: 14,
-                child: Row(
-                  children: [
-                    _roundButton('المراحل', () {
-                      game.stopAllAudio();
-                      setState(() => _selectOpen = true);
-                    }),
-                    const SizedBox(width: 8),
-                    _roundButton('الدكان', () {
-                      game.stopAllAudio();
-                      setState(() => _shopOpen = true);
-                    }),
-                  ],
-                ),
-              ),
             if (_selectOpen) _levelSelect(),
             if (_shopOpen) _shop(),
           ],
@@ -500,12 +482,25 @@ class _GamePageState extends State<GamePage> {
               const SizedBox(height: 10),
               Expanded(
                 child: SingleChildScrollView(
-                  child: Wrap(
-                    spacing: 12,
-                    runSpacing: 12,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      for (final n in const ['الترعة', 'الجرن', 'النخل', 'الصحراوي'])
-                        _landCard(n),
+                      Wrap(
+                        spacing: 12,
+                        runSpacing: 12,
+                        children: [
+                          for (final n in const ['الترعة', 'الجرن', 'النخل', 'الصحراوي'])
+                            _landCard(n),
+                        ],
+                      ),
+                      const SizedBox(height: 22),
+                      const Text('اللى جوه الصناديق',
+                          style: TextStyle(
+                              fontFamily: 'Cairo',
+                              fontSize: 20,
+                              color: Color(0xFFFFE7A8))),
+                      const SizedBox(height: 10),
+                      for (var k = 0; k < 4; k++) _powerRow(k),
                     ],
                   ),
                 ),
@@ -537,6 +532,50 @@ class _GamePageState extends State<GamePage> {
                       fontWeight: FontWeight.w700)),
             ),
           ),
+        ),
+      );
+
+  // what each thing in a crate does, in his words, so he can look it up
+  // without losing a run
+  static String _pwLine(int k) => const [
+        'بيخليه يجري أسرع',
+        'الشطبة توصل أبعد وأسرع',
+        'بينط أعلى',
+        'القش بيتشد من بعيد',
+      ][k];
+
+  Widget _powerRow(int k) => Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: const Color(0xFF1A1712),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: const Color(0xFF332C22)),
+        ),
+        child: Row(
+          children: [
+            SizedBox(
+                width: 34, height: 34, child: CustomPaint(painter: _PowerIcon(k))),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(GeidiGame._pwName(k),
+                      style: const TextStyle(
+                          fontFamily: 'Cairo',
+                          fontSize: 18,
+                          color: Colors.white,
+                          fontWeight: FontWeight.w700)),
+                  Text(_pwLine(k),
+                      style: const TextStyle(
+                          fontFamily: 'Cairo',
+                          fontSize: 14,
+                          color: Color(0xFFB9AE99))),
+                ],
+              ),
+            ),
+          ],
         ),
       );
 
@@ -973,6 +1012,7 @@ class Level {
   final List<Offset> crates = [];
   final List<int> crateKind = [];
   final List<Offset> insects = [];
+  final List<int> insectKind = []; // 0 walks him down, 1 hops, 2 flies
   double flagX = 0;
   double endX = 0;
   String get name => landNames[0];
@@ -980,64 +1020,140 @@ class Level {
   Level(this.index);
 }
 
+// Three levels, each hand-built. Level 2 is not level 1 with a new seed: its
+// ground, its canals, its platforms and its enemy mix are its own. A land with
+// no design yet stays قريبًا in the level select instead of opening a copy of
+// the field behind its name.
+const int fieldLevelCount = 3;
+
 Level buildLevel(int index) {
   const groundY = 560.0;
-  final rng = math.Random(7919 * 1 + 31 * (index + 1) + 17);
   final lv = Level(index);
-  const gapW = 96.0;
-  final gapCount = 3 + (index ~/ 5);
-  var segments = <List<double>>[
-    [-1150.0, 300.0]
-  ];
-  var cursor = 300.0;
-  for (var i = 0; i < gapCount; i++) {
-    lv.water.add([cursor, cursor + gapW]);
-    final segLen = math.max(320.0, 300.0 + rng.nextDouble() * 190.0 - 40.0);
-    segments.add([cursor + gapW, cursor + gapW + segLen]);
-    cursor = cursor + gapW + segLen;
+  switch (index % fieldLevelCount) {
+    case 0:
+      // مرحلة 1 — long flat banks, three short canals, a crate early so a
+      // power-up is reachable in the first seconds, three bugs on the ground
+      lv.ground.addAll([
+        [-1150.0, 300.0],
+        [396.0, 940.0],
+        [1036.0, 1580.0],
+        [1676.0, 2260.0],
+      ]);
+      lv.water.addAll([
+        [300.0, 396.0],
+        [940.0, 1036.0],
+        [1580.0, 1676.0],
+      ]);
+      lv.platforms.addAll([
+        [560.0, 440.0, 150.0],
+        [1200.0, 430.0, 150.0],
+        [1850.0, 440.0, 150.0],
+      ]);
+      lv.crates.addAll([const Offset(250, 410), const Offset(1300, 410)]);
+      lv.crateKind.addAll([0, 1]);
+      lv.insects.addAll([
+        const Offset(700, 542),
+        const Offset(1450, 542),
+        const Offset(2000, 542),
+      ]);
+      lv.insectKind.addAll([0, 0, 0]);
+      lv.endX = 2260.0;
+      break;
+    case 1:
+      // مرحلة 2 — five canals, so the banks are short and the jumps come one
+      // after another; platforms over the water and two hoppers between them
+      lv.ground.addAll([
+        [-1150.0, 280.0],
+        [416.0, 700.0],
+        [836.0, 1120.0],
+        [1256.0, 1560.0],
+        [1676.0, 1980.0],
+        [2096.0, 2400.0],
+      ]);
+      lv.water.addAll([
+        [280.0, 416.0],
+        [700.0, 836.0],
+        [1120.0, 1256.0],
+        [1560.0, 1676.0],
+        [1980.0, 2096.0],
+      ]);
+      lv.platforms.addAll([
+        [540.0, 430.0, 120.0],
+        [960.0, 420.0, 120.0],
+        [1400.0, 430.0, 120.0],
+        [1780.0, 415.0, 120.0],
+        [2220.0, 430.0, 120.0],
+      ]);
+      lv.crates.addAll([const Offset(200, 410), const Offset(960, 270)]);
+      lv.crateKind.addAll([1, 2]);
+      lv.insects.addAll([
+        const Offset(600, 542),
+        const Offset(1000, 542),
+        const Offset(1300, 542),
+        const Offset(1900, 542),
+        const Offset(2150, 542),
+      ]);
+      lv.insectKind.addAll([0, 1, 0, 0, 1]);
+      lv.endX = 2400.0;
+      break;
+    default:
+      // مرحلة 3 — the long one: four canals, a raised stair of platforms with a
+      // crate on top, and the air patrolled by two flyers
+      lv.ground.addAll([
+        [-1150.0, 260.0],
+        [396.0, 660.0],
+        [796.0, 1060.0],
+        [1196.0, 1460.0],
+        [1596.0, 2200.0],
+      ]);
+      lv.water.addAll([
+        [260.0, 396.0],
+        [660.0, 796.0],
+        [1060.0, 1196.0],
+        [1460.0, 1596.0],
+      ]);
+      lv.platforms.addAll([
+        [520.0, 440.0, 120.0],
+        [860.0, 450.0, 120.0],
+        [1000.0, 370.0, 120.0],
+        [1140.0, 450.0, 120.0],
+        [1640.0, 430.0, 120.0],
+        [2000.0, 425.0, 120.0],
+      ]);
+      lv.crates.addAll(
+          [const Offset(250, 410), const Offset(1000, 220), const Offset(1700, 410)]);
+      lv.crateKind.addAll([2, 3, 0]);
+      lv.insects.addAll([
+        const Offset(600, 542),
+        const Offset(900, 542),
+        const Offset(1150, 520),
+        const Offset(1300, 542),
+        const Offset(1500, 542),
+        const Offset(1750, 520),
+        const Offset(1900, 542),
+      ]);
+      lv.insectKind.addAll([0, 1, 2, 0, 1, 2, 0]);
+      lv.endX = 2200.0;
+      break;
   }
-  segments.add([cursor, cursor + 560.0]);
-  lv.endX = cursor + 560.0;
   lv.flagX = lv.endX - 140.0;
-  lv.ground.addAll(segments);
-  for (final s in segments) {
-    var px = s[0] + 150.0;
-    while (px < s[1] - 120.0) {
-      if (rng.nextDouble() < 0.45) {
-        lv.platforms.add([px, groundY - (110.0 + rng.nextDouble() * 50.0), 140.0]);
-      }
-      px += 220.0 + rng.nextDouble() * 120.0;
-    }
+
+  // straw along every bank, an arc over every canal so a jump pays, and one
+  // coin on every platform
+  for (final s in lv.ground) {
     var cx = math.max(s[0] + 40.0, -180.0);
     while (cx < s[1] - 30.0) {
       lv.coins.add(Offset(cx, groundY - 70.0));
       cx += 100.0;
     }
   }
-  // crates: one on the opening stretch, then two on the later stretches, so a
-  // power-up is always reachable within the first few seconds of a level
-  var kindI = index;
-  void addCrate(double cx) {
-    lv.crates.add(Offset(cx, groundY - 150.0));
-    lv.crateKind.add(kindI % 4);
-    kindI++;
+  for (final w in lv.water) {
+    lv.coins.add(Offset(w[0] + 10.0, groundY - 52.0));
+    lv.coins.add(Offset((w[0] + w[1]) / 2, groundY - 92.0));
+    lv.coins.add(Offset(w[1] - 10.0, groundY - 52.0));
   }
-
-  for (var i = 0; i < segments.length; i++) {
-    final s = segments[i];
-    if (i == 0) {
-      addCrate(250.0);
-    } else {
-      addCrate(s[0] + 170.0);
-      if (s[1] - s[0] > 520) addCrate(s[0] + 380.0);
-    }
-  }
-
-  // a few insects patrolling each long segment
-  for (final s in segments) {
-    if (s[1] - s[0] < 400) continue;
-    lv.insects.add(Offset((s[0] + s[1]) / 2, groundY - 18));
-    lv.insects.add(Offset(s[0] + 180, groundY - 18));
+  for (final pl in lv.platforms) {
+    lv.coins.add(Offset(pl[0], pl[1] - 46.0));
   }
   return lv;
 }
@@ -1205,6 +1321,9 @@ class GeidiGame extends FlameGame {
   final List<_Pickup> pickups = [];
   int powerKind = -1;
   double powerT = 0;
+  // what the last power-up does, said in his words for a moment after he takes it
+  String tipText = '';
+  double tipT = 0;
   double camX = 0;
   // the backdrop (sky, hills, palms, cane, ground, canals, platforms) never
   // changes within a level, so it is recorded once into a picture covering a
@@ -1763,6 +1882,8 @@ class GeidiGame extends FlameGame {
       if ((Offset(pk.x, pk.y) - Offset(hx, hy - 34)).distance < 54) {
         powerKind = pk.kind;
         powerT = 12;
+        tipText = _pwWhat(pk.kind);
+        tipT = 2.2;
         pk.dead = true;
         _sparkle(Offset(pk.x, pk.y));
         _play('win');
@@ -1781,12 +1902,17 @@ class GeidiGame extends FlameGame {
         powerKind = -1;
       }
     }
+    if (tipT > 0) {
+      tipT -= dt;
+      if (tipT <= 0) tipT = 0;
+    }
 
     // insects
     for (var i = 0; i < level.insects.length; i++) {
       if (killed.contains(i)) continue;
       // they come for him: each bug walks toward the hero, slower than he can
       // run, and only within its own patch of field so the level keeps its shape
+      final kind = i < level.insectKind.length ? level.insectKind[i] : 0;
       var off = insOff[i] ?? 0.0;
       final wob = math.sin(t * 1.6 + i) * 34;
       final ix0 = level.insects[i].dx + wob + off;
@@ -1794,10 +1920,20 @@ class GeidiGame extends FlameGame {
       final dir = toHero.abs() < 6 ? 0.0 : (toHero > 0 ? 1.0 : -1.0);
       // quicker once he is close, so it reads as coming for him
       final near = toHero.abs() < 460 ? 1.0 : 0.55;
-      off = (off + dir * 165 * near * dt).clamp(-320.0, 320.0);
+      // each kind comes at him its own way: the ground bug walks, the hopper
+      // closes in hops and is only low at the bottom of one, the flyer holds
+      // the air over the bank and drifts
+      final speed = kind == 2 ? 118.0 : (kind == 1 ? 138.0 : 165.0);
+      off = (off + dir * speed * near * dt).clamp(-320.0, 320.0);
       insOff[i] = off;
       final ix = level.insects[i].dx + wob + off;
-      final ins = Offset(ix, level.insects[i].dy);
+      double iy = level.insects[i].dy;
+      if (kind == 1) {
+        iy -= math.sin(t * 4.0 + i).abs() * 52.0;
+      } else if (kind == 2) {
+        iy -= 84.0 + math.sin(t * 2.2 + i) * 16.0;
+      }
+      final ins = Offset(ix, iy);
       final hero = Offset(hx, hy - 34);
       final d = (ins - hero).distance;
       if (d < 40) {
@@ -1934,6 +2070,8 @@ class GeidiGame extends FlameGame {
     pickups.clear();
     powerKind = me.startPower;
     powerT = me.startPower >= 0 ? 9 : 0;
+    tipText = '';
+    tipT = 0;
     camX = 0;
     finished = false;
     dead = false;
@@ -1961,6 +2099,8 @@ class GeidiGame extends FlameGame {
     pickups.clear();
     powerKind = me.startPower;
     powerT = me.startPower >= 0 ? 9 : 0;
+    tipText = '';
+    tipT = 0;
     hx = 120;
     hy = groundY;
     lastSafeX = 120;
@@ -2007,6 +2147,7 @@ class GeidiGame extends FlameGame {
 
     _drawHud(canvas, sz, gr);
     _drawPowerHud(canvas, sz);
+    _drawTip(canvas, sz, gr);
   }
 
   void _ensureBackdrop(double camY) {
@@ -2198,12 +2339,50 @@ class GeidiGame extends FlameGame {
     // insects
     for (var i = 0; i < level.insects.length; i++) {
       if (killed.contains(i)) continue;
+      final kind = i < level.insectKind.length ? level.insectKind[i] : 0;
       final ix = level.insects[i].dx + math.sin(t * 1.6 + i) * 70 + (insOff[i] ?? 0.0);
-      final iy = level.insects[i].dy;
-      c.drawOval(Rect.fromCenter(center: Offset(ix, iy), width: 44, height: 26),
-          Paint()..color = const Color(0xFF6B3B22));
-      c.drawCircle(Offset(ix - 14, iy - 8), 4, Paint()..color = const Color(0xFF2A1710));
-      c.drawCircle(Offset(ix + 14, iy - 8), 4, Paint()..color = const Color(0xFF2A1710));
+      double iy = level.insects[i].dy;
+      if (kind == 1) {
+        iy -= math.sin(t * 4.0 + i).abs() * 52.0;
+      } else if (kind == 2) {
+        iy -= 84.0 + math.sin(t * 2.2 + i) * 16.0;
+      }
+      if (kind == 2) {
+        // a flyer: dark body, two wings beating, up where a jump can reach
+        final flap = math.sin(t * 18.0 + i) * 6.0;
+        c.drawOval(
+            Rect.fromCenter(
+                center: Offset(ix - 16, iy - 10 - flap), width: 24, height: 11),
+            Paint()..color = const Color(0x66E8F3FF));
+        c.drawOval(
+            Rect.fromCenter(
+                center: Offset(ix + 16, iy - 10 - flap), width: 24, height: 11),
+            Paint()..color = const Color(0x66E8F3FF));
+        c.drawOval(Rect.fromCenter(center: Offset(ix, iy), width: 34, height: 22),
+            Paint()..color = const Color(0xFF3B2A4A));
+        c.drawCircle(Offset(ix - 11, iy - 4), 3.5, Paint()..color = const Color(0xFF0E0A12));
+        c.drawCircle(Offset(ix + 11, iy - 4), 3.5, Paint()..color = const Color(0xFF0E0A12));
+      } else if (kind == 1) {
+        // a hopper: green body on long back legs
+        final leg = math.sin(t * 12.0 + i) * 4.0;
+        c.drawOval(Rect.fromCenter(center: Offset(ix, iy), width: 40, height: 24),
+            Paint()..color = const Color(0xFF3E7D33));
+        c.drawLine(Offset(ix - 12, iy + 8), Offset(ix - 22, iy + 18 + leg),
+            Paint()
+              ..color = const Color(0xFF274F20)
+              ..strokeWidth = 3.5);
+        c.drawLine(Offset(ix + 12, iy + 8), Offset(ix + 22, iy + 18 - leg),
+            Paint()
+              ..color = const Color(0xFF274F20)
+              ..strokeWidth = 3.5);
+        c.drawCircle(Offset(ix - 13, iy - 7), 3.5, Paint()..color = const Color(0xFF12200E));
+        c.drawCircle(Offset(ix + 13, iy - 7), 3.5, Paint()..color = const Color(0xFF12200E));
+      } else {
+        c.drawOval(Rect.fromCenter(center: Offset(ix, iy), width: 44, height: 26),
+            Paint()..color = const Color(0xFF6B3B22));
+        c.drawCircle(Offset(ix - 14, iy - 8), 4, Paint()..color = const Color(0xFF2A1710));
+        c.drawCircle(Offset(ix + 14, iy - 8), 4, Paint()..color = const Color(0xFF2A1710));
+      }
     }
 
     // flag
@@ -2509,22 +2688,6 @@ class GeidiGame extends FlameGame {
     c.drawRRect(pill, Paint()..color = const Color(0xCC1E1B16));
     _text(c, 'قش $straw', Offset(sz.width - pillW / 2 - 16, 18), 22, Colors.white,
         align: TextAlign.center, weight: FontWeight.w700, maxWidth: pillW);
-    // ability chip: the word for what this character does differently, right
-    // under the straw pill, and it flashes when the ability actually fires
-    {
-      final label = me.ab;
-      final w = math.min(sz.width * 0.34, 22.0 + 11.0 * label.length);
-      final pop = 1.0 + abPulse * 0.6;
-      final chip = RRect.fromRectAndRadius(
-          Rect.fromLTWH(sz.width - w - 16, 60 - (pop - 1) * 8, w, 26),
-          const Radius.circular(9));
-      c.drawRRect(chip,
-          Paint()..color = abPulse > 0 ? const Color(0xE6B8862A) : const Color(0xCC1E1B16));
-      _text(c, label, Offset(sz.width - w / 2 - 16, 62 - (pop - 1) * 8), 14,
-          abPulse > 0 ? Colors.white : const Color(0xFFFFE7A8),
-          align: TextAlign.center, weight: FontWeight.w700, maxWidth: w);
-    }
-
     // straw streak: a gold x2 / x3 chip while he is picking straw up in a row
     if (streak >= 3) {
       final mul = streak >= 6 ? 3 : 2;
@@ -2635,7 +2798,15 @@ class GeidiGame extends FlameGame {
 
   static String _pwName(int k) => const ['عسل', 'فول', 'قصب', 'مغناطيس'][k];
 
-  void _pwIcon(Canvas c, int k, Offset o) {
+  // one short line each: what the thing in the crate actually does to him
+  static String _pwWhat(int k) => const [
+        'عسل: جري أسرع',
+        'فول: شطبة أوسع',
+        'قصب: نطة أعلى',
+        'مغناطيس: بيشد القش',
+      ][k];
+
+  static void _pwIcon(Canvas c, int k, Offset o) {
     final ink = Paint()..color = const Color(0xFF1A1208);
     switch (k) {
       case 0: // honey pot
@@ -2660,6 +2831,29 @@ class GeidiGame extends FlameGame {
         c.drawRect(Rect.fromCenter(center: o.translate(-9, 4), width: 6, height: 8), ink);
         c.drawRect(Rect.fromCenter(center: o.translate(9, 4), width: 6, height: 8), ink);
     }
+  }
+
+  // the line that says what he just took out of the crate, big enough to read
+  // on a phone while he is still moving
+  void _drawTip(Canvas c, Size sz, Rect gr) {
+    if (tipT <= 0 || tipText.isEmpty) return;
+    final fade = tipT > 1.9 ? (2.2 - tipT) / 0.3 : (tipT < 0.4 ? tipT / 0.4 : 1.0);
+    final a = fade.clamp(0.0, 1.0);
+    final w = math.min(sz.width - 40, 300.0);
+    final cy = gr.top + 150;
+    final r = RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset(sz.width / 2, cy), width: w, height: 46),
+        const Radius.circular(14));
+    c.drawRRect(r, Paint()..color = const Color(0xE61E1B16).withValues(alpha: 0.9 * a));
+    c.drawRRect(
+        r,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2
+          ..color = const Color(0xFFFFE7A8).withValues(alpha: 0.85 * a));
+    _text(c, tipText, Offset(sz.width / 2, cy - 15), 22,
+        Colors.white.withValues(alpha: a),
+        align: TextAlign.center, weight: FontWeight.w700, maxWidth: w - 16);
   }
 
   void _drawPowerHud(Canvas c, Size sz) {
@@ -2943,6 +3137,27 @@ class _ProbePageState extends State<ProbePage>
 }
 
 // ------------------------------------------------------- character thumb
+class _PowerIcon extends CustomPainter {
+  final int kind;
+  const _PowerIcon(this.kind);
+  @override
+  void paint(Canvas c, Size sz) {
+    final o = Offset(sz.width / 2, sz.height / 2);
+    c.drawCircle(o, 16, Paint()..color = GeidiGame._pwColor(kind));
+    c.drawCircle(
+        o,
+        16,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2
+          ..color = const Color(0xFFFFF3D2));
+    GeidiGame._pwIcon(c, kind, o);
+  }
+
+  @override
+  bool shouldRepaint(covariant _PowerIcon old) => old.kind != kind;
+}
+
 class CharThumb extends CustomPainter {
   CharThumb({required this.spec});
   final CharSpec spec;
