@@ -28,25 +28,34 @@ class Save {
   static const String _kChar = 'sg.char';
   static const String _kDone = 'sg.done';
   static const String _kMusic = 'sg.audio';
+  static const String _kDone2 = 'sg.done2';
 
   static int straw = 0;
   static int ownedMask = 1; // the first character is always his
   static int charIndex = 0;
-  static int doneMask = 0; // one bit per finished level
+  static int doneMask = 0; // one bit per finished level in the field
+  static int done2Mask = 0; // one bit per finished level in الترعة
   static bool musicOn = true; // the sound switch, remembered
   static bool loaded = false;
   static SharedPreferences? _p;
 
   /// How many of this land's levels may be opened: one more than he has
   /// finished. The harness never loads the save, so there it stays wide open.
-  static int get openCount {
+  static int openCountFor(int land) => _openFrom(land == 0 ? doneMask : done2Mask);
+
+  static int _openFrom(int mask) {
     if (!loaded) return fieldLevelCount;
     var n = 1;
     for (var i = 0; i < fieldLevelCount; i++) {
-      if (doneMask & (1 << i) != 0) n = i + 2;
+      if (mask & (1 << i) != 0) n = i + 2;
     }
     return n > fieldLevelCount ? fieldLevelCount : n;
   }
+
+  static int get openCount => openCountFor(0);
+
+  /// الترعة opens once he has finished the three levels of the field
+  static bool get canalOpen => !loaded || doneMask & 7 == 7;
 
   static bool _owns(int i) => (ownedMask & (1 << i)) != 0;
 
@@ -61,6 +70,7 @@ class Save {
       charIndex = _p!.getInt(_kChar) ?? 0;
       doneMask = _p!.getInt(_kDone) ?? 0;
       musicOn = _p!.getBool(_kMusic) ?? true;
+      done2Mask = _p!.getInt(_kDone2) ?? 0;
       if (straw < 0) straw = 0;
       ownedMask |= 1;
       if (charIndex < 0 || charIndex >= cast.length || !_owns(charIndex)) {
@@ -74,11 +84,12 @@ class Save {
   }
 
   static void write(
-      {int? straw, int? owned, int? charIndex, int? done, bool? music}) {
+      {int? straw, int? owned, int? charIndex, int? done, int? done2, bool? music}) {
     if (straw != null) Save.straw = straw < 0 ? 0 : straw;
     if (owned != null) Save.ownedMask = owned | 1;
     if (charIndex != null) Save.charIndex = charIndex;
     if (done != null) Save.doneMask = done;
+    if (done2 != null) Save.done2Mask = done2;
     if (music != null) Save.musicOn = music;
     final p = _p;
     if (p == null) return;
@@ -86,6 +97,7 @@ class Save {
     p.setInt(_kOwned, Save.ownedMask);
     p.setInt(_kChar, Save.charIndex);
     p.setInt(_kDone, Save.doneMask);
+    p.setInt(_kDone2, Save.done2Mask);
     p.setBool(_kMusic, Save.musicOn);
   }
 }
@@ -247,13 +259,15 @@ class GamePage extends StatefulWidget {
   final bool fromHome;
   final bool startShop;
   final int startLevelIndex;
+  final int startLand;
   final bool startSelect;
   const GamePage(
       {super.key,
       this.fromHome = false,
       this.startShop = false,
       this.startSelect = false,
-      this.startLevelIndex = 0});
+      this.startLevelIndex = 0,
+      this.startLand = 0});
   @override
   State<GamePage> createState() => _GamePageState();
 }
@@ -265,9 +279,12 @@ class _GamePageState extends State<GamePage> {
   @override
   void initState() {
     super.initState();
-    game = GeidiGame()..levelIndex = widget.startLevelIndex;
+    game = GeidiGame()
+      ..levelIndex = widget.startLevelIndex
+      ..land = widget.startLand;
     final q = Uri.base.queryParameters;
     _selectOpen = q['sel'] == '1' || widget.startSelect;
+    _selectLand = widget.startLand;
     _shopOpen = q['shop'] == '1' || widget.startShop;
     _loadFont();
   }
@@ -296,6 +313,7 @@ class _GamePageState extends State<GamePage> {
   }
 
   bool _selectOpen = false;
+  int _selectLand = 0;
   bool _shopOpen = false;
   bool _pauseOpen = false;
 
@@ -625,7 +643,7 @@ class _GamePageState extends State<GamePage> {
   }
 
   Widget _levelSelect() {
-    const land = 'الحقل';
+    final land = landNames[_selectLand];
     return Positioned.fill(
       child: Directionality(
         textDirection: TextDirection.rtl,
@@ -679,7 +697,15 @@ class _GamePageState extends State<GamePage> {
                         spacing: 12,
                         runSpacing: 12,
                         children: [
-                          for (final n in const ['الترعة', 'الجرن', 'النخل', 'الصحراوي'])
+                          _landCard(landNames[0],
+                              open: true,
+                              onTap: () => setState(() => _selectLand = 0)),
+                          _landCard(landNames[1],
+                              open: Save.canalOpen,
+                              onTap: Save.canalOpen
+                                  ? () => setState(() => _selectLand = 1)
+                                  : null),
+                          for (final n in const ['الجرن', 'النخل', 'الصحراوي'])
                             _landCard(n),
                         ],
                       ),
@@ -706,10 +732,11 @@ class _GamePageState extends State<GamePage> {
   // the level cannot be lost between the tap and the first frame
   Widget _levelButton(int i) => Padding(
         padding: const EdgeInsets.only(left: 10),
-        child: _levelCard('${i + 1}', i < Save.openCount, () {
+        child: _levelCard('${i + 1}', i < Save.openCountFor(_selectLand), () {
           game.stopAllAudio();
           Navigator.of(context).pushReplacement(MaterialPageRoute(
-              builder: (_) => GamePage(startLevelIndex: i)));
+              builder: (_) => GamePage(
+                  startLevelIndex: i, startLand: _selectLand)));
         }),
       );
 
@@ -780,27 +807,37 @@ class _GamePageState extends State<GamePage> {
         ),
       );
 
-  Widget _landCard(String name) => SizedBox(
+  Widget _landCard(String name, {bool open = false, VoidCallback? onTap}) =>
+      SizedBox(
         width: 166,
         height: 54,
+        child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
         child: Container(
         decoration: BoxDecoration(
-          color: const Color(0xFF1A1712),
+          color: open ? const Color(0xFF23301F) : const Color(0xFF1A1712),
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0xFF332C22)),
+          border: Border.all(
+              color: open ? const Color(0xFF3F6B39) : const Color(0xFF332C22)),
         ),
         padding: const EdgeInsets.symmetric(horizontal: 14),
         child: Row(
           children: [
             Expanded(
               child: Text(name,
-                  style: const TextStyle(
-                      fontFamily: 'Cairo', fontSize: 19, color: Color(0xFFB9AE99))),
+                  style: TextStyle(
+                      fontFamily: 'Cairo',
+                      fontSize: 19,
+                      color: open ? const Color(0xFFFFF3D2) : const Color(0xFFB9AE99))),
             ),
-            const Text('قريبًا',
+            Text(open ? 'افتح' : 'قريبًا',
                 style: TextStyle(
-                    fontFamily: 'Cairo', fontSize: 14, color: Color(0xFF8A7F6B))),
+                    fontFamily: 'Cairo',
+                    fontSize: 14,
+                    color: open ? const Color(0xFFFFE7A8) : const Color(0xFF8A7F6B))),
           ],
+        ),
         ),
       ),
       );
@@ -1206,9 +1243,13 @@ const List<String> landNames = ['الحقل', 'الترعة', 'الجرن', 'ا�
 // ---------------------------------------------------------------- level data
 class Level {
   final int index;
+  final int land; // 0 الحقل, 1 الترعة
   final List<List<double>> ground = []; // [x0,x1]
   final List<List<double>> water = []; // [x0,x1]
   final List<List<double>> platforms = []; // [x,y,w]
+  // land 2: planks laid across the water. [x,y,w]. Each one gives way a beat
+  // after he stands on it, and comes back so a crossing can be retried.
+  final List<List<double>> planks = [];
   final List<Offset> coins = [];
   final List<Offset> crates = [];
   final List<int> crateKind = [];
@@ -1216,9 +1257,9 @@ class Level {
   final List<int> insectKind = []; // 0 walks him down, 1 hops, 2 flies
   double flagX = 0;
   double endX = 0;
-  String get name => landNames[0];
-  String get label => 'الحقل — مرحلة ${index + 1}';
-  Level(this.index);
+  String get name => landNames[land];
+  String get label => '${landNames[land]} — مرحلة ${index + 1}';
+  Level(this.index, [this.land = 0]);
 }
 
 // Three levels, each hand-built. Level 2 is not level 1 with a new seed: its
@@ -1227,9 +1268,12 @@ class Level {
 // the field behind its name.
 const int fieldLevelCount = 3;
 
-Level buildLevel(int index) {
+Level buildLevel(int index, [int land = 0]) {
   const groundY = 560.0;
-  final lv = Level(index);
+  final lv = Level(index, land);
+  if (land == 1) {
+    _canalLayout(lv);
+  } else {
   switch (index % fieldLevelCount) {
     case 0:
       // مرحلة 1 — long flat banks, three short canals, a crate early so a
@@ -1337,6 +1381,7 @@ Level buildLevel(int index) {
       lv.endX = 2200.0;
       break;
   }
+  }
   lv.flagX = lv.endX - 140.0;
 
   // straw along every bank, an arc over every canal so a jump pays, and one
@@ -1357,6 +1402,105 @@ Level buildLevel(int index) {
     lv.coins.add(Offset(pl[0], pl[1] - 46.0));
   }
   return lv;
+}
+
+// ------------------------------------------------------- land 2: الترعة
+// The canal land is about crossings, not about more canals. The water is wide,
+// the banks are short, and the way over is a line of planks that give way under
+// him. Every plank on a crossing is in view before he commits to the first one,
+// and each sags, cracks and shakes for half a second before it drops, so a fall
+// is a thing he could see coming rather than a trap.
+// Lay a continuous line of planks across one stretch of water. They overlap by
+// a little, so the only way to fall is to stand still too long: a gap between
+// planks would be a hole he cannot see and cannot cross.
+void _planksAcross(Level lv, double x0, double x1, int n) {
+  final span = x1 - x0;
+  final w = span / n + 26.0;
+  for (var i = 0; i < n; i++) {
+    lv.planks.add([x0 + span * (i + 0.5) / n, 560.0, w]);
+  }
+}
+
+void _canalLayout(Level lv) {
+  const y = 560.0;
+  switch (lv.index % fieldLevelCount) {
+    case 0:
+      // مرحلة 1 — two wide crossings, four planks each, banks long enough to
+      // build up speed and see the whole line before stepping on it
+      lv.ground.addAll([
+        [-1150.0, 420.0],
+        [900.0, 1400.0],
+        [1900.0, 2500.0],
+      ]);
+      lv.water.addAll([
+        [420.0, 900.0],
+        [1400.0, 1900.0],
+      ]);
+      _planksAcross(lv, 420.0, 900.0, 4);
+      _planksAcross(lv, 1400.0, 1900.0, 5);
+      lv.crates.addAll([const Offset(150, 410)]);
+      lv.crateKind.addAll([0]);
+      lv.insects.addAll([
+        const Offset(1050, 542),
+        const Offset(2150, 542),
+      ]);
+      lv.insectKind.addAll([0, 0]);
+      lv.endX = 2500.0;
+      break;
+    case 1:
+      // مرحلة 2 — three crossings, and the middle one is longer than the
+      // plank line can be crossed in one go, so he has to time the second half
+      lv.ground.addAll([
+        [-1150.0, 300.0],
+        [700.0, 1000.0],
+        [1500.0, 1800.0],
+        [2200.0, 2600.0],
+      ]);
+      lv.water.addAll([
+        [300.0, 700.0],
+        [1000.0, 1500.0],
+        [1800.0, 2200.0],
+      ]);
+      _planksAcross(lv, 300.0, 700.0, 3);
+      _planksAcross(lv, 1000.0, 1500.0, 4);
+      _planksAcross(lv, 1800.0, 2200.0, 3);
+      lv.insects.addAll([
+        const Offset(820, 542),
+        const Offset(1620, 542),
+        const Offset(2380, 542),
+      ]);
+      lv.insectKind.addAll([1, 0, 0]);
+      lv.endX = 2600.0;
+      break;
+    default:
+      // مرحلة 3 — the long one: five planks on the first crossing, a raised
+      // platform in the middle of the second so the line can be broken in two,
+      // and three on the last
+      lv.ground.addAll([
+        [-1150.0, 260.0],
+        [820.0, 1100.0],
+        [1700.0, 2100.0],
+        [2500.0, 2900.0],
+      ]);
+      lv.water.addAll([
+        [260.0, 820.0],
+        [1100.0, 1700.0],
+        [2100.0, 2500.0],
+      ]);
+      _planksAcross(lv, 260.0, 820.0, 5);
+      _planksAcross(lv, 1100.0, 1700.0, 5);
+      _planksAcross(lv, 2100.0, 2500.0, 4);
+      lv.crates.addAll([const Offset(940, 410), const Offset(1900, 410)]);
+      lv.crateKind.addAll([1, 0]);
+      lv.insects.addAll([
+        const Offset(900, 542),
+        const Offset(1800, 542),
+        const Offset(2650, 542),
+      ]);
+      lv.insectKind.addAll([0, 2, 0]);
+      lv.endX = 2900.0;
+      break;
+  }
 }
 
 class CharSpec {
@@ -1475,6 +1619,7 @@ class _Spark {
 class GeidiGame extends FlameGame {
   late Level level;
   int levelIndex = 0;
+  int land = 0; // 0 الحقل, 1 الترعة
   double t = 0;
 
   // hero
@@ -1558,6 +1703,12 @@ class GeidiGame extends FlameGame {
 
   bool _autoWalk = false;
   bool paused = false;
+  // land 2's planks: when he first stood on one, and when it dropped
+  final Map<int, double> plankAge = {};
+  final Map<int, double> plankGone = {};
+  static const double _plankGive = 0.8;
+  static const double _plankBack = 3.5;
+
   final Map<String, AudioPlayer> _sfx = {};
   AudioPlayer? _music;
   bool _audioReady = false;
@@ -1605,7 +1756,7 @@ class GeidiGame extends FlameGame {
   Future<void> onLoad() async {
     _autoWalk = Uri.base.queryParameters['auto'] == '1';
     oldControls = Uri.base.queryParameters['ctl'] == 'old';
-    level = buildLevel(levelIndex);
+    level = buildLevel(levelIndex, land);
     // what he earned last time: straw, the cast he bought, the one he picked
     straw = Save.straw;
     ownedMask = Save.ownedMask;
@@ -2017,6 +2168,43 @@ class GeidiGame extends FlameGame {
         onGround = true;
       }
     }
+    // land 2: the planks. Each one takes his weight, sags and cracks for
+    // _plankGive seconds, then drops him in; it comes back after _plankBack so a
+    // crossing he got wrong can be walked again instead of ending the run.
+    for (var i = 0; i < level.planks.length; i++) {
+      final pl = level.planks[i];
+      final px = pl[0], py = pl[1], pw = pl[2];
+      final goneAt = plankGone[i];
+      if (goneAt != null) {
+        if (t - goneAt > _plankBack) {
+          plankGone.remove(i);
+          plankAge.remove(i);
+        }
+        continue;
+      }
+      final age = plankAge[i];
+      final sag = age == null
+          ? 0.0
+          : 8.0 * ((t - age) / _plankGive).clamp(0.0, 1.0);
+      if (hy <= py + 12 + sag &&
+          hy - vy * dt >= py - 6 + sag &&
+          hx + 15 > px - pw / 2 &&
+          hx - 15 < px + pw / 2 &&
+          vy >= 0) {
+        hy = py - 2 + sag;
+        vy = 0;
+        onGround = true;
+        if (age == null) {
+          plankAge[i] = t;
+          _play('hoe', 0.16);
+        } else if (t - age >= _plankGive) {
+          plankGone[i] = t;
+          plankAge.remove(i);
+          _splash(px, py + 26, 12, 0.8);
+          _play('stomp', 0.26);
+        }
+      }
+    }
     // landing: dust under his feet, a cane rustle, and a small nudge when he
     // comes down hard
     if (!wasOnGround && onGround && fallVy > 240) {
@@ -2057,6 +2245,10 @@ class GeidiGame extends FlameGame {
       _splash(hx, groundY + 30, 14, 1.0);
       _play('stomp', 0.3);
       final costs = invuln <= 0;
+      // the crossing resets with him: every plank back in place, so a mistake
+      // costs a heart and a walk back, never a hole he cannot cross
+      plankAge.clear();
+      plankGone.clear();
       hx = lastSafeX;
       hy = groundY;
       vy = 0;
@@ -2221,7 +2413,8 @@ class GeidiGame extends FlameGame {
           straw: straw,
           owned: ownedMask,
           charIndex: charIndex,
-          done: Save.doneMask | (1 << levelIndex));
+          done: land == 0 ? Save.doneMask | (1 << levelIndex) : null,
+          done2: land == 1 ? Save.done2Mask | (1 << levelIndex) : null);
       bannerT = 0;
       _play('win');
       _say('voice_win');
@@ -2315,7 +2508,7 @@ class GeidiGame extends FlameGame {
   void startLevel(int index) {
     stopAllAudio();
     levelIndex = index % 3;
-    level = buildLevel(levelIndex);
+    level = buildLevel(levelIndex, land);
     hx = 120;
     hy = groundY;
     lastSafeX = 120;
@@ -2327,6 +2520,8 @@ class GeidiGame extends FlameGame {
     opened.clear();
     crateHit.clear();
     pickups.clear();
+    plankAge.clear();
+    plankGone.clear();
     powerKind = me.startPower;
     powerT = me.startPower >= 0 ? 9 : 0;
     tipText = '';
@@ -2350,7 +2545,7 @@ class GeidiGame extends FlameGame {
     _bgPic?.dispose();
     _bgPic = null;
     _bgBandStart = double.negativeInfinity;
-    level = buildLevel(levelIndex);
+    level = buildLevel(levelIndex, land);
     eaten.clear();
     killed.clear();
     opened.clear();
@@ -2496,6 +2691,57 @@ class GeidiGame extends FlameGame {
   }
 
   void _drawSceneLive(Canvas c) {
+    // land 2: the planks, sagging and cracking before they go, so a fall is
+    // something he can see coming
+    for (var i = 0; i < level.planks.length; i++) {
+      final pl = level.planks[i];
+      final px = pl[0], py = pl[1], pw = pl[2];
+      if (px < camX - 200 || px > camX + designW + 200) continue;
+      final goneAt = plankGone[i];
+      if (goneAt != null) {
+        final peg = Paint()..color = const Color(0xFF6B4A26);
+        c.drawRect(Rect.fromLTWH(px - pw / 2 + 6, py - 6, 6, 26), peg);
+        c.drawRect(Rect.fromLTWH(px + pw / 2 - 12, py - 6, 6, 26), peg);
+        continue;
+      }
+      final age = plankAge[i];
+      final k = age == null
+          ? 0.0
+          : ((t - age) / _plankGive).clamp(0.0, 1.0);
+      final sag = 8.0 * k;
+      final wob = k <= 0 ? 0.0 : math.sin(t * 40) * 2.4 * k;
+      final r = Rect.fromCenter(
+          center: Offset(px + wob, py + sag), width: pw, height: 18);
+      c.drawRRect(RRect.fromRectAndRadius(r, const Radius.circular(4)),
+          Paint()..color = const Color(0xFFB07A3C));
+      c.drawRect(Rect.fromLTWH(r.left, r.top, r.width, 5),
+          Paint()..color = const Color(0xFFD9A05B));
+      if (k > 0.1) {
+        final crack = Path()
+          ..moveTo(r.left + r.width * 0.30, r.top)
+          ..lineTo(r.left + r.width * 0.36, r.top + r.height * 0.55)
+          ..lineTo(r.left + r.width * 0.31, r.bottom);
+        c.drawPath(
+            crack,
+            Paint()
+              ..color = const Color(0xFF4A2C12)
+              ..strokeWidth = 2
+              ..style = PaintingStyle.stroke);
+      }
+      if (k > 0.55) {
+        final crack2 = Path()
+          ..moveTo(r.left + r.width * 0.66, r.top)
+          ..lineTo(r.left + r.width * 0.61, r.top + r.height * 0.5)
+          ..lineTo(r.left + r.width * 0.68, r.bottom);
+        c.drawPath(
+            crack2,
+            Paint()
+              ..color = const Color(0xFF4A2C12)
+              ..strokeWidth = 2
+              ..style = PaintingStyle.stroke);
+      }
+    }
+
     // crates
     for (var i = 0; i < level.crates.length; i++) {
       final cr = level.crates[i];
