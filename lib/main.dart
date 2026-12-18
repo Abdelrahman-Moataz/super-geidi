@@ -27,11 +27,13 @@ class Save {
   static const String _kOwned = 'sg.owned';
   static const String _kChar = 'sg.char';
   static const String _kDone = 'sg.done';
+  static const String _kMusic = 'sg.audio';
 
   static int straw = 0;
   static int ownedMask = 1; // the first character is always his
   static int charIndex = 0;
   static int doneMask = 0; // one bit per finished level
+  static bool musicOn = true; // the sound switch, remembered
   static bool loaded = false;
   static SharedPreferences? _p;
 
@@ -58,6 +60,7 @@ class Save {
       ownedMask = _p!.getInt(_kOwned) ?? 1;
       charIndex = _p!.getInt(_kChar) ?? 0;
       doneMask = _p!.getInt(_kDone) ?? 0;
+      musicOn = _p!.getBool(_kMusic) ?? true;
       if (straw < 0) straw = 0;
       ownedMask |= 1;
       if (charIndex < 0 || charIndex >= cast.length || !_owns(charIndex)) {
@@ -70,17 +73,20 @@ class Save {
     }
   }
 
-  static void write({int? straw, int? owned, int? charIndex, int? done}) {
+  static void write(
+      {int? straw, int? owned, int? charIndex, int? done, bool? music}) {
     if (straw != null) Save.straw = straw < 0 ? 0 : straw;
     if (owned != null) Save.ownedMask = owned | 1;
     if (charIndex != null) Save.charIndex = charIndex;
     if (done != null) Save.doneMask = done;
+    if (music != null) Save.musicOn = music;
     final p = _p;
     if (p == null) return;
     p.setInt(_kStraw, Save.straw);
     p.setInt(_kOwned, Save.ownedMask);
     p.setInt(_kChar, Save.charIndex);
     p.setInt(_kDone, Save.doneMask);
+    p.setBool(_kMusic, Save.musicOn);
   }
 }
 
@@ -163,19 +169,28 @@ class _HomePageState extends State<HomePage> {
                             offset: Offset(0, 7),
                             blurRadius: 14),
                       ])),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
-                decoration: BoxDecoration(
-                  color: const Color(0xCC1E1B16),
-                  borderRadius: BorderRadius.circular(999),
-                  border: Border.all(color: const Color(0xFF3A3227)),
-                ),
+              // the tagline sits on the sky, not in a pill: a dark chip under a
+              // big title reads as a speck at desktop width and worse on a
+              // 390 px phone, and this is the first screen he sees
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
                 child: Text('مغامرة في أرض الصعيد',
+                    textAlign: TextAlign.center,
                     style: TextStyle(
                         fontFamily: _font ? 'Cairo' : null,
-                        fontSize: 13,
+                        fontSize:
+                            (MediaQuery.of(context).size.width * 0.045)
+                                .clamp(16.0, 24.0),
+                        height: 1.2,
+                        letterSpacing: 0.4,
                         fontWeight: FontWeight.w700,
-                        color: const Color(0xFFFFE7A8))),
+                        color: const Color(0xFFFFE7A8),
+                        shadows: const [
+                          Shadow(
+                              color: Color(0xAA0C1408),
+                              offset: Offset(0, 2),
+                              blurRadius: 6),
+                        ])),
               ),
               Expanded(
                 child: LayoutBuilder(
@@ -317,6 +332,7 @@ class _GamePageState extends State<GamePage> {
         child: ElevatedButton(
           onPressed: () {
             game.stopAllAudio();
+            game.pauseMusic();
             setState(() => _pauseOpen = true);
           },
           style: ElevatedButton.styleFrom(
@@ -373,6 +389,7 @@ class _GamePageState extends State<GamePage> {
                       width: 240,
                       child: geidiButton('كمّل', primary: true, onTap: () {
                         setState(() => _pauseOpen = false);
+                        game.resumeMusic();
                       })),
                   const SizedBox(height: 10),
                   SizedBox(
@@ -380,15 +397,25 @@ class _GamePageState extends State<GamePage> {
                       child: geidiButton('من الأول', onTap: () {
                         game.startLevel(game.levelIndex);
                         setState(() => _pauseOpen = false);
+                        game.resumeMusic();
                       })),
                   const SizedBox(height: 10),
                   SizedBox(
                       width: 240,
                       child: geidiButton('الرئيسية', onTap: () {
                         game.stopAllAudio();
+                        game.stopMusic();
                         if (Navigator.of(context).canPop()) {
                           Navigator.of(context).pop();
                         }
+                      })),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                      width: 240,
+                      child: geidiButton(
+                          Save.musicOn ? 'الصوت شغال' : 'الصوت مقفول', onTap: () {
+                        game.setSound(!Save.musicOn);
+                        setState(() {});
                       })),
                 ],
               ),
@@ -1532,6 +1559,7 @@ class GeidiGame extends FlameGame {
   bool _autoWalk = false;
   bool paused = false;
   final Map<String, AudioPlayer> _sfx = {};
+  AudioPlayer? _music;
   bool _audioReady = false;
   static bool audioEnabled = true;
 
@@ -1591,7 +1619,32 @@ class GeidiGame extends FlameGame {
       _sfx[n] = AudioPlayer()..setReleaseMode(ReleaseMode.stop);
     }
     _audioReady = true;
+    _startMusic();
   }
+
+  // ---------------------------------------------------------------- music
+  // One loop under the level. The switch lives in the pause panel and in the
+  // save file, so it stays off until he turns it back on.
+  void _startMusic() {
+    if (!Save.musicOn) return;
+    _music ??= AudioPlayer()..setReleaseMode(ReleaseMode.loop);
+    _music!.play(AssetSource('music/desert_mystic.ogg'), volume: 0.32);
+  }
+
+  void setSound(bool on) {
+    Save.write(music: on);
+    if (on) {
+      _startMusic();
+    } else {
+      _music?.pause();
+    }
+  }
+
+  void pauseMusic() => _music?.pause();
+  void resumeMusic() {
+    if (Save.musicOn) _music?.resume();
+  }
+  void stopMusic() => _music?.stop();
 
   /// Everything silent, now. Used when a level restarts or a screen opens over
   /// the game, so nothing keeps playing under a banner or a menu.
@@ -1609,6 +1662,7 @@ class GeidiGame extends FlameGame {
 
   Future<void> _play(String name, [double volume = 0.9]) async {
     if (!_audioReady) return;
+    if (!Save.musicOn) return;
     final p = _sfx[name];
     if (p == null) return;
     final gap = _gap[name] ?? 0.08;
@@ -1643,6 +1697,7 @@ class GeidiGame extends FlameGame {
 
   Future<void> _say(String name) async {
     if (!_audioReady) return;
+    if (!Save.musicOn) return;
     final p = _sfx[name];
     if (p == null) return;
     final gap = _voiceGap[name] ?? 2.0;
