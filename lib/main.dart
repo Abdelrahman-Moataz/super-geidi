@@ -584,6 +584,12 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final mq = MediaQuery.of(context).size;
+    // the notch and the gesture bar belong to the phone, not to the game: the
+    // tray and the HUD keep clear of them, and the margins are handed to the
+    // game so the drawn controls and the canvas agree
+    final pad = MediaQuery.paddingOf(context);
+    game.insetTop = pad.top;
+    game.insetBottom = pad.bottom;
     _portrait = mq.height > mq.width;
     game.paused = _selectOpen || _shopOpen || _pauseOpen || _portrait;
     return PopScope(
@@ -606,7 +612,7 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
               ),
             ),
             if (!_selectOpen && !_shopOpen && !_pauseOpen)
-              Positioned(top: 10, left: 12, child: _pauseButton()),
+              Positioned(top: 10 + game.insetTop, left: 12, child: _pauseButton()),
             if (_selectOpen) _levelSelect(),
             if (_shopOpen) _shop(),
             if (_pauseOpen) _pause(),
@@ -1358,7 +1364,7 @@ void drawGeidi(
     c.save();
     if (me.carry == 0) {
       c.translate(13, -46);
-      c.rotate(swing > 0 ? (-0.9 + (0.34 - swing) * 4.2) : hoeTilt);
+      c.rotate(swing > 0 ? -0.9 + _swingArc(swing) : hoeTilt);
       c.drawRect(Rect.fromCenter(center: const Offset(0, 17), width: 7, height: 60), edge);
       c.drawRect(Rect.fromCenter(center: const Offset(0, 17), width: 5, height: 58),
           Paint()..color = const Color(0xFF9E6B38));
@@ -1895,6 +1901,9 @@ class GeidiGame extends FlameGame {
   int levelIndex = 0;
   int land = 0; // 0 الحقل, 1 الترعة
   double t = 0;
+  // how much of the screen the phone keeps for itself: the notch at the top and
+  // the gesture bar at the bottom. The tray and the HUD keep clear of both.
+  double insetTop = 0, insetBottom = 0;
   // one number for the sway of an insect: the sprite, the hitbox and the
   // movement all read it, so a bug can never be drawn somewhere it cannot hurt
   static const double _insSway = 34;
@@ -2246,16 +2255,19 @@ class GeidiGame extends FlameGame {
   // ------------------------------------------------------------ input
   // Controls live in a reserved tray under the game view, so they never sit on
   // the art and are always reachable by a thumb. Hit-tested as circles.
-  Rect _gameRect(Size sz) => Rect.fromLTWH(0, 0, sz.width, sz.height - _bandHeight(sz));
+  double get _trayBottom => size.y - insetBottom;
+
+  Rect _gameRect(Size sz) => Rect.fromLTWH(
+      0, 0, sz.width, sz.height - insetBottom - _bandHeight(sz));
 
   double _bandHeight(Size sz) {
     final portrait = sz.height > sz.width;
     return portrait
         ? (sz.height * 0.205).clamp(138.0, 186.0)
-        // landscape: a little taller than it was, because a 92 px tray could not
-        // hold a button and the word under it, and the word was cut off by the
-        // bottom edge of the screen
-        : (sz.height * 0.26).clamp(104.0, 170.0);
+        // landscape: enough for a thumb-sized button, the word under it and a
+        // margin that clears the gesture bar, and no more than that - the tray
+        // was taking a quarter of the screen for two buttons and a stick
+        : (sz.height * 0.21).clamp(88.0, 132.0);
   }
 
   double _viewWidth(Size sz) => sz.height > sz.width ? 640.0 : 1180.0;
@@ -2272,15 +2284,16 @@ class GeidiGame extends FlameGame {
   List<_Btn> _buttons(Size sz) {
     final band = _bandHeight(sz);
     final portrait = sz.height > sz.width;
-    final trayTop = sz.height - band;
+    final trayTop = sz.height - insetBottom - band;
     // Two buttons on each side. The radius is the largest that still leaves a
-    // gap between the pair, a margin to the screen edge, and room under the
-    // button for its word inside the tray.
+    // gap between the pair, a margin to the screen edge, and room above the
+    // button for its word, which sits between the button and the bottom of the
+    // tray rather than under the screen edge.
     const gap = 10.0, edge = 10.0;
-    var r = math.min(band * (portrait ? 0.34 : 0.30),
+    var r = math.min(band * (portrait ? 0.30 : 0.28),
         (sz.width / 2 - 2 * edge - gap) / 4);
     r = r.clamp(19.0, 50.0);
-    final cy = trayTop + band * (portrait ? 0.42 : 0.40);
+    final cy = trayTop + band * (portrait ? 0.34 : 0.36);
     final x1 = edge + r;
     final x2 = edge + 3 * r + gap;
     return [
@@ -2297,10 +2310,10 @@ class GeidiGame extends FlameGame {
     final trayTop = sz.height - band;
     const edge = 10.0, gap = 10.0;
     final portrait = sz.height > sz.width;
-    final rr = math.min(band * (portrait ? 0.375 : 0.34),
+    final rr = math.min(band * (portrait ? 0.34 : 0.30),
         (sz.width * 0.5 - 2 * edge - gap) / 2).clamp(22.0, 63.0);
     if (stickOrigin != Offset.zero) return (stickOrigin, rr);
-    return (Offset(edge + rr, trayTop + band * (portrait ? 0.44 : 0.42)), rr);
+    return (Offset(edge + rr, trayTop + band * (portrait ? 0.36 : 0.38)), rr);
   }
 
   // The stick belongs to the thumb that started it: the ring appears under that
@@ -3488,12 +3501,27 @@ class GeidiGame extends FlameGame {
 
   void _drawHud(Canvas c, Size sz, Rect gr) {
     final band = _bandHeight(sz);
-    final trayTop = sz.height - band;
+    final trayTop = sz.height - insetBottom - band;
 
-    // control tray: a solid panel so the buttons never sit on the art
-    final tray = Rect.fromLTWH(0, trayTop, sz.width, band);
-    c.drawRect(tray, Paint()..color = const Color(0xFF12100C));
-    c.drawRect(Rect.fromLTWH(0, trayTop, sz.width, 3), Paint()..color = const Color(0xFF2A251C));
+    // control tray: the front of the same field, not a black band. Deep soil,
+    // a lit lip along its top edge and a couple of furrows, so it belongs to
+    // the scene without asking for attention.
+    final tray = Rect.fromLTWH(0, trayTop, sz.width, sz.height - trayTop);
+    c.drawRect(
+        tray,
+        Paint()
+          ..shader = ui.Gradient.linear(
+              Offset(0, trayTop), Offset(0, sz.height), [
+            const Color(0xFF33261A),
+            const Color(0xFF1D1610),
+          ]));
+    c.drawRect(Rect.fromLTWH(0, trayTop, sz.width, 2),
+        Paint()..color = const Color(0xFF4A3722));
+    for (var i = 0; i < 3; i++) {
+      final y = trayTop + 14.0 + i * 12;
+      c.drawRect(Rect.fromLTWH(0, y, sz.width, 1),
+          Paint()..color = const Color(0x14000000));
+    }
 
     // foreground grass at the foot of the field
     final fgTop = gr.bottom - 26;
@@ -3512,7 +3540,7 @@ class GeidiGame extends FlameGame {
     // hearts, top-left of the game view: drawn as hearts, filled or empty
     for (var i = 0; i < me.hearts; i++) {
       final filled = i < hearts;
-      final ctr = Offset(72 + i * 40, 28);
+      final ctr = Offset(72 + i * 40, 28 + insetTop);
       final path = _heartPath(ctr, 15);
       if (filled) {
         c.drawPath(path, Paint()..color = const Color(0xFFE23B3B));
@@ -3536,13 +3564,14 @@ class GeidiGame extends FlameGame {
     final pillW = math.min(120.0, sz.width * 0.26);
     // level name on its own line under the hearts and the straw pill, so the
     // two never collide and the name never wraps
-    _text(c, level.label, Offset(sz.width / 2, 52), 20, Colors.white,
+    _text(c, level.label, Offset(sz.width / 2, 52 + insetTop), 20, Colors.white,
         align: TextAlign.center, weight: FontWeight.w700, maxWidth: sz.width - 28);
     // straw pill, top right
     final pill = RRect.fromRectAndRadius(
-        Rect.fromLTWH(sz.width - pillW - 16, 12, pillW, 40), const Radius.circular(14));
+        Rect.fromLTWH(sz.width - pillW - 16, 12 + insetTop, pillW, 40),
+        const Radius.circular(14));
     c.drawRRect(pill, Paint()..color = const Color(0xCC1E1B16));
-    _text(c, 'قش $straw', Offset(sz.width - pillW / 2 - 16, 18), 22, Colors.white,
+    _text(c, 'قش $straw', Offset(sz.width - pillW / 2 - 16, 18 + insetTop), 22, Colors.white,
         align: TextAlign.center, weight: FontWeight.w700, maxWidth: pillW);
     // straw streak: a gold x2 / x3 chip while he is picking straw up in a row
     if (streak >= 3) {
@@ -3550,9 +3579,10 @@ class GeidiGame extends FlameGame {
       final pop = 1.0 + streakPop * 2.0;
       const chipW = 46.0;
       final chip = RRect.fromRectAndRadius(
-          Rect.fromLTWH(sz.width - pillW - 24 - chipW, 14, chipW, 36), const Radius.circular(11));
+          Rect.fromLTWH(sz.width - pillW - 24 - chipW, 14 + insetTop, chipW, 36),
+          const Radius.circular(11));
       c.drawRRect(chip, Paint()..color = const Color(0xCC6B4A12));
-      _text(c, 'x$mul', Offset(sz.width - pillW - 24 - chipW / 2, 17), 20 * pop,
+      _text(c, 'x$mul', Offset(sz.width - pillW - 24 - chipW / 2, 17 + insetTop), 20 * pop,
           const Color(0xFFFFE28A),
           align: TextAlign.center, weight: FontWeight.w700, maxWidth: chipW);
     }
@@ -3631,7 +3661,7 @@ class GeidiGame extends FlameGame {
       // the word under a button stays inside the screen, whatever the tray
       // numbers do later: it was drawn past the bottom edge and read as half a
       // word in landscape
-      final capY = math.min(b.c.dy + b.r + 4, sz.height - 24);
+      final capY = math.min(b.c.dy + b.r + 3, sz.height - insetBottom - 18);
       _text(c, b.caption, Offset(b.c.dx, capY), 15,
           const Color(0xCCFFFFFF), align: TextAlign.center, maxWidth: 120);
     }
@@ -4442,7 +4472,7 @@ void drawHeroReal(
       // the hoe sits in this hand
       c.save();
       c.translate(hand.dx, hand.dy);
-      c.rotate(swing > 0 ? (-1.1 + (0.34 - swing) * 3.6) : -0.32);
+      c.rotate(swing > 0 ? -1.1 + _swingArc(swing) : -0.32);
       c.drawRect(Rect.fromCenter(center: const Offset(0, 20), width: 5, height: 66),
           Paint()..color = const Color(0xFF7A5230));
       c.save();
@@ -5545,12 +5575,23 @@ void _chibi(Canvas c, CharSpec me, double t, bool moving, double phase, double b
 
 // A held prop never hangs still: it sways with the stride and it arcs when he
 // swings it. rest is the angle it hangs at when he is standing.
+// The swing, as an angle away from where the arm rests. The old one swept 34
+// degrees, which read as a nudge; this one winds up first, then throws the
+// naboot through a wide arc and lets it carry past the target. It is the same
+// motion for every character that holds something, and it changes nothing about
+// what the swing reaches: the hit boxes still key off the timer, not this.
+double _swingArc(double swing) {
+  // the swing timer runs 0.34 down to 0; p is 0 at the start and 1 at the end
+  final p = (1.0 - swing / 0.34).clamp(0.0, 1.0);
+  if (p < 0.18) return -1.15 * (p / 0.18); // wind up, back and high
+  if (p < 0.48) return -1.15 + 2.55 * ((p - 0.18) / 0.30); // the strike
+  return 1.40 - 1.05 * ((p - 0.48) / 0.52); // follow through, then settle
+}
+
 double _propAngle(double rest, bool moving, double phase, double t, double swing) {
   final sway = moving ? math.sin(phase) * 0.16 : math.sin(t * 1.6) * 0.05;
   if (swing <= 0) return rest + sway;
-  // up and back at the top of the swing, down and through at the end
-  final arc = -1.30 + (1.0 - swing) * 1.75;
-  return arc + sway * 0.4;
+  return rest + _swingArc(swing) + sway * 0.4;
 }
 
 // ---- E. Egyptian folk art: flat, profile-facing, heavy even line, patterned
