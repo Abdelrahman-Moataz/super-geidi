@@ -5423,10 +5423,11 @@ void _chibi(Canvas c, CharSpec me, double t, bool moving, double phase, double b
       case 0: // the hoe hand reaches out, clear of the sash
       case 1: // a stick
       case 6: // a cane
-        // the prop arm swings with the walk and lifts when he swings it
-        final lift = swing > 0 ? -10.0 * (1 - (0.34 - swing).abs()) : 0.0;
-        return Offset((back ? -12.5 : 16.5) * bw,
-            -31 * bh + b + (moving ? math.sin(phase + math.pi) * 3.0 : 0.0) + lift);
+        // the prop arm swings with the walk, and the whole hand travels with
+        // the swing so the naboot is lifted, not spun on the spot
+        final lift = swing > 0 ? _swingHand(swing) : Offset.zero;
+        return Offset((back ? -12.5 : 16.5) * bw + lift.dx,
+            -31 * bh + b + (moving ? math.sin(phase + math.pi) * 3.0 : 0.0) + lift.dy);
       case 3: // bundle on the head: one hand up steadying it
         return back
             ? Offset(-12.5 * bw, -33 * bh + b)
@@ -5937,14 +5938,35 @@ void _chibi(Canvas c, CharSpec me, double t, bool moving, double phase, double b
 // what the swing reaches: the hit boxes still key off the timer, not this.
 double _swingArc(double swing) {
   // The swing timer runs 0.34 down to 0; p is 0 at the start and 1 at the end.
-  // Three beats, so the eye can see a lift and then a chop rather than one
-  // continuous wobble: raise, hold it up for a moment, then come down. The
-  // total time is unchanged, so the attack does not land any later.
+  // The naboot is drawn from the hand with the blade at its far end, so the
+  // angles are chosen by where the BLADE has to be: at rest it leans back past
+  // the shoulder, the lift turns it to straight up over his head, and the
+  // strike throws it forward and down. The old arc turned it past vertical and
+  // ended with the stick upside down behind him, which is why the lift never
+  // read as a lift.
   final p = (1.0 - swing / 0.34).clamp(0.0, 1.0);
-  if (p < 0.30) return -1.60 * (p / 0.30); // the lift: the naboot goes up
-  if (p < 0.42) return -1.60; // held overhead, one clear beat
-  if (p < 0.62) return -1.60 + 3.10 * ((p - 0.42) / 0.20); // the chop
-  return 1.50 - 1.10 * ((p - 0.62) / 0.38); // low follow-through, then settle
+  if (p < 0.26) return -0.80 * (p / 0.26); // the lift: blade up over his head
+  if (p < 0.46) return -0.80; // held up, one beat long enough to see
+  if (p < 0.62) return -0.80 + 3.15 * ((p - 0.46) / 0.16); // the strike
+  return 1.95 - 1.30 * ((p - 0.62) / 0.38); // follow through, then settle
+}
+
+// The hand is not a hinge: it travels with the swing, up to shoulder height and
+// back for the lift, then forward and down for the strike. Without this the
+// stick pivots about a hand that never moves and reads as a spinning prop.
+Offset _swingHand(double swing) {
+  final p = (1.0 - swing / 0.34).clamp(0.0, 1.0);
+  if (p < 0.26) {
+    final q = p / 0.26;
+    return Offset(-5.0 * q, -27.0 * q);
+  }
+  if (p < 0.46) return const Offset(-5.0, -27.0);
+  if (p < 0.62) {
+    final q = (p - 0.46) / 0.16;
+    return Offset(-5.0 + 11.0 * q, -27.0 + 19.0 * q);
+  }
+  final q = (p - 0.62) / 0.38;
+  return Offset(5.0 - 5.0 * q, -4.0 + 4.0 * q);
 }
 
 double _propAngle(double rest, bool moving, double phase, double t, double swing) {
