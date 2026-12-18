@@ -34,6 +34,7 @@ class Save {
   static const String _kDone2 = 'sg.done2';
   static const String _kDone3 = 'sg.done3';
   static const String _kDone4 = 'sg.done4';
+  static const String _kDone5 = 'sg.done5';
   static const String _kVer = 'sg.ver';
 
   /// The shape of the file. Bumped whenever a key changes meaning, so an old
@@ -54,6 +55,7 @@ class Save {
   static int done2Mask = 0; // one bit per finished level in الترعة
   static int done3Mask = 0; // one bit per finished level in الجرن
   static int done4Mask = 0; // one bit per finished level in النخل
+  static int done5Mask = 0; // one bit per finished level in الصحراوي
   static bool musicOn = true; // the sound switch, remembered
   static bool loaded = false;
   static bool _dirty = false; // something changed since the last flush
@@ -66,7 +68,9 @@ class Save {
           ? doneMask
           : (land == 1
               ? done2Mask
-              : (land == 2 ? done3Mask : done4Mask)));
+              : (land == 2
+                  ? done3Mask
+                  : (land == 3 ? done4Mask : done5Mask))));
 
   static int _openFrom(int mask) {
     if (!loaded) return fieldLevelCount;
@@ -88,6 +92,9 @@ class Save {
   /// النخل opens once he has finished the three levels of الجرن
   static bool get nakhlOpen => !loaded || done3Mask & 7 == 7;
 
+  /// الصحراوي opens once he has finished the three levels of النخل
+  static bool get sahraOpen => !loaded || done4Mask & 7 == 7;
+
   static bool _owns(int i) => (ownedMask & (1 << i)) != 0;
 
   static Future<void> load() async {
@@ -104,6 +111,7 @@ class Save {
       done2Mask = _p!.getInt(_kDone2) ?? 0;
       done3Mask = _p!.getInt(_kDone3) ?? 0;
       done4Mask = _p!.getInt(_kDone4) ?? 0;
+      done5Mask = _p!.getInt(_kDone5) ?? 0;
       version = _p!.getInt(_kVer) ?? 1;
       if (straw < 0) straw = 0;
       ownedMask |= 1;
@@ -111,6 +119,7 @@ class Save {
       done2Mask &= _landBits;
       done3Mask &= _landBits;
       done4Mask &= _landBits;
+      done5Mask &= _landBits;
       if (version < saveVersion) {
         // nothing to move yet: version 1 only ever wrote the field mask, and
         // the canal mask it did not write reads as empty, which is correct
@@ -135,6 +144,7 @@ class Save {
       int? done2,
       int? done3,
       int? done4,
+      int? done5,
       bool? music}) {
     if (straw != null) Save.straw = straw < 0 ? 0 : straw;
     if (owned != null) Save.ownedMask = owned | 1;
@@ -143,6 +153,7 @@ class Save {
     if (done2 != null) Save.done2Mask = done2;
     if (done3 != null) Save.done3Mask = done3;
     if (done4 != null) Save.done4Mask = done4;
+    if (done5 != null) Save.done5Mask = done5;
     if (music != null) Save.musicOn = music;
     _dirty = true;
   }
@@ -162,6 +173,7 @@ class Save {
       await p.setInt(_kDone2, Save.done2Mask);
       await p.setInt(_kDone3, Save.done3Mask);
       await p.setInt(_kDone4, Save.done4Mask);
+      await p.setInt(_kDone5, Save.done5Mask);
       await p.setBool(_kMusic, Save.musicOn);
       await p.setInt(_kVer, saveVersion);
     } catch (_) {
@@ -1050,7 +1062,11 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
                               onTap: Save.nakhlOpen
                                   ? () => setState(() => _selectLand = 3)
                                   : null),
-                          _landCard('الصحراوي'),
+                          _landCard('الصحراوي',
+                              open: Save.sahraOpen,
+                              onTap: Save.sahraOpen
+                                  ? () => setState(() => _selectLand = 4)
+                                  : null),
                         ],
                       ),
                       const SizedBox(height: 22),
@@ -1585,6 +1601,21 @@ const Pal fieldPal = Pal(
   reed: Color(0xFFD6C275), house: Color(0xFFD1B285),
 );
 
+// The desert land needs its own ground: the field's green grass under a
+// sand-coloured sky reads as a mistake, and the soft-sand hazard has to be
+// told apart from the sand he can safely stand on, so this palette keeps the
+// safe ground darker and the hazard patch pale.
+const Pal sahraPal = Pal(
+  skyTop: Color(0xFF4E8ED6), skyBottom: Color(0xFFFFE3B0),
+  hillA: Color(0xFFE7CF9C), hillB: Color(0xFFD3B77E),
+  soil: Color(0xFFC79A5C), soilDark: Color(0xFFA87C42),
+  grass: Color(0xFFDDBB7C), grassDark: Color(0xFFBE9A58),
+  water: Color(0xFF2F7FA8), waterTop: Color(0xFFA8E3EF),
+  platform: Color(0xFFD9A54A), tree: Color(0xFF5C8F3B),
+  frond: Color(0xFF4A8A38), cane: Color(0xFF6E9440),
+  reed: Color(0xFFD6C275), house: Color(0xFFD9BE93),
+);
+
 const List<String> landNames = ['الحقل', 'الترعة', 'الجرن', 'النخل', 'الحد الصحراوي'];
 
 // ---------------------------------------------------------------- level data
@@ -1604,6 +1635,9 @@ class Level {
   // land 4: date clusters that drop out of the palm fronds overhead.
   // [x, phase offset]. The frond shakes first, then the cluster comes down.
   final List<List<double>> drops = [];
+  // land 5: soft sand. [x0, x1]. Standing still in it pulls him under; moving
+  // across it is safe. The only hazard in the game that punishes stopping.
+  final List<List<double>> sink = [];
   final List<Offset> coins = [];
   final List<Offset> crates = [];
   final List<int> crateKind = [];
@@ -1635,6 +1669,8 @@ Level buildLevel(int index, [int land = 0]) {
     _granLayout(lv);
   } else if (land == 3) {
     _nakhlLayout(lv);
+  } else if (land == 4) {
+    _sahraLayout(lv);
   } else {
   switch (index % fieldLevelCount) {
     case 0:
@@ -1829,6 +1865,103 @@ void _planksAcross(Level lv, double x0, double x1, int n) {
   final w = span / n + 26.0;
   for (var i = 0; i < n; i++) {
     lv.planks.add([x0 + span * (i + 0.5) / n, 560.0, w]);
+  }
+}
+
+// الصحراوي — the desert edge. No water and no planks: the floor is sand, and
+// some of it is soft. Walking across soft sand is safe; standing in it pulls
+// him under. It is the only hazard in the game that punishes stopping, and it
+// teaches itself because the pit under him grows while he stands still.
+void _sahraLayout(Level lv) {
+  switch (lv.index % fieldLevelCount) {
+    case 0:
+      // مرحلة 1 — open sand, two soft patches, both wide enough that he has to
+      // cross them at a run rather than pick a spot to stand
+      lv.ground.addAll([
+        [-1150.0, 2700.0],
+      ]);
+      lv.platforms.addAll([
+        [600.0, 440.0, 150.0],
+        [1200.0, 430.0, 150.0],
+        [1900.0, 440.0, 150.0],
+      ]);
+      lv.crates.addAll([const Offset(400, 410), const Offset(1500, 410)]);
+      lv.crateKind.addAll([0, 2]);
+      lv.insects.addAll([
+        const Offset(800, 542),
+        const Offset(1400, 542),
+        const Offset(2100, 542),
+      ]);
+      lv.insectKind.addAll([0, 1, 0]);
+      lv.sink.addAll([
+        [900.0, 1050.0],
+        [1650.0, 1800.0],
+      ]);
+      lv.endX = 2700.0;
+      break;
+    case 1:
+      // مرحلة 2 — three patches and a rock shelf between them, so the only
+      // place to stop is the raised ground
+      lv.ground.addAll([
+        [-1150.0, 2900.0],
+      ]);
+      lv.platforms.addAll([
+        [520.0, 435.0, 120.0],
+        [1000.0, 430.0, 120.0],
+        [1450.0, 435.0, 120.0],
+        [2200.0, 430.0, 120.0],
+      ]);
+      lv.crates.addAll([const Offset(350, 410), const Offset(1900, 410)]);
+      lv.crateKind.addAll([2, 0]);
+      lv.insects.addAll([
+        const Offset(700, 542),
+        const Offset(1300, 542),
+        const Offset(1700, 520),
+        const Offset(2400, 542),
+      ]);
+      lv.insectKind.addAll([1, 0, 2, 0]);
+      lv.sink.addAll([
+        [820.0, 960.0],
+        [1280.0, 1420.0],
+        [2000.0, 2140.0],
+      ]);
+      lv.endX = 2900.0;
+      break;
+    default:
+      // مرحلة 3 — the long crossing: five soft patches, and the solid ground
+      // between them is short, so the whole level is a run he cannot break
+      lv.ground.addAll([
+        [-1150.0, 3300.0],
+      ]);
+      lv.platforms.addAll([
+        [480.0, 450.0, 110.0],
+        [900.0, 370.0, 110.0],
+        [1350.0, 440.0, 110.0],
+        [1800.0, 450.0, 110.0],
+        [2350.0, 440.0, 110.0],
+        [2850.0, 435.0, 110.0],
+      ]);
+      lv.crates.addAll(
+          [const Offset(300, 410), const Offset(1600, 220), const Offset(3000, 410)]);
+      lv.crateKind.addAll([1, 3, 0]);
+      lv.insects.addAll([
+        const Offset(650, 542),
+        const Offset(1100, 520),
+        const Offset(1500, 542),
+        const Offset(2000, 542),
+        const Offset(2500, 520),
+        const Offset(3100, 542),
+      ]);
+      lv.insectKind.addAll([0, 2, 1, 0, 2, 0]);
+      lv.sink.addAll([
+        [700.0, 840.0],
+        [1150.0, 1290.0],
+        [1650.0, 1790.0],
+        [2150.0, 2290.0],
+        [2650.0, 2790.0],
+      ]);
+      lv.endX = 3300.0;
+      break;
   }
 }
 
@@ -2423,6 +2556,8 @@ class GeidiGame extends FlameGame {
   // land 2's planks: when he first stood on one, and when it dropped
   final Map<int, double> plankAge = {};
   final Map<int, double> plankGone = {};
+  // how long he has been standing still in soft sand
+  double sinkT = 0;
   static const double _plankGive = 0.8;
   static const double _plankBack = 3.5;
 
@@ -3242,6 +3377,26 @@ class GeidiGame extends FlameGame {
       if (invuln <= 0) _hurt();
     }
 
+    // الصحراوي's soft sand: it only pulls at him while he stands still in it,
+    // so crossing at a run is the whole answer, and the pit under his feet is
+    // the clock he can see
+    if (level.sink.isNotEmpty) {
+      final inPatch = onGround &&
+          !dead &&
+          level.sink.any((r) => hx > r[0] && hx < r[1]);
+      final still = inPatch && vx.abs() < 40;
+      if (still) {
+        sinkT += dt;
+        if (sinkT > 1.25) {
+          sinkT = 0;
+          _hurt();
+          hx = math.max(26.0, hx - (facingRight ? 60.0 : -60.0));
+        }
+      } else {
+        sinkT = math.max(0.0, sinkT - dt * 2.5);
+      }
+    }
+
     // النخل's date clusters: only the falling beat hurts, and only where the
     // cluster actually is, so standing under a palm that is shaking is safe
     for (final d in level.drops) {
@@ -3346,7 +3501,8 @@ class GeidiGame extends FlameGame {
           done: land == 0 ? Save.doneMask | (1 << levelIndex) : null,
           done2: land == 1 ? Save.done2Mask | (1 << levelIndex) : null,
           done3: land == 2 ? Save.done3Mask | (1 << levelIndex) : null,
-          done4: land == 3 ? Save.done4Mask | (1 << levelIndex) : null);
+          done4: land == 3 ? Save.done4Mask | (1 << levelIndex) : null,
+          done5: land == 4 ? Save.done5Mask | (1 << levelIndex) : null);
       Save.flush();
       bannerT = 0;
       _play('win');
@@ -3560,7 +3716,7 @@ class GeidiGame extends FlameGame {
   }
 
   void _drawSceneStatic(Canvas c, double camY) {
-    final p = fieldPal;
+    final p = level.land == 4 ? sahraPal : fieldPal;
     c.drawCircle(Offset(camX + 1010, camY + 130), 58, Paint()..color = const Color(0xFFFFF6D0));
     c.drawCircle(Offset(camX + 1010, camY + 130), 72, Paint()..color = const Color(0x33FFFFFF));
 
@@ -3904,6 +4060,41 @@ class GeidiGame extends FlameGame {
       c.drawCircle(co, 8, Paint()..color = const Color(0xFFFFF0A8));
     }
 
+    // الصحراوي's soft sand: a paler patch with ripples, so it is never the
+    // same colour as the ground he can stand on
+    for (final r in level.sink) {
+      if (r[1] < camX - 80 || r[0] > camX + designW + 80) continue;
+      final rect = Rect.fromLTWH(r[0], 528, r[1] - r[0], 44);
+      final rr = RRect.fromRectAndRadius(rect, const Radius.circular(18));
+      c.drawRRect(rr, Paint()..color = const Color(0xFFF2E3BE));
+      c.drawRRect(
+          rr.deflate(1),
+          Paint()
+            ..color = const Color(0xFF8A6B3A)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.5);
+      for (var k = 0; k < 3; k++) {
+        final yy = 538.0 + k * 11.0;
+        final wave = Path()
+          ..moveTo(rect.left + 10, yy)
+          ..quadraticBezierTo(rect.center.dx, yy - 5, rect.right - 10, yy);
+        c.drawPath(
+            wave,
+            Paint()
+              ..color = const Color(0xFFB99A63)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 2);
+      }
+      // the pit opens under him while he stands in it
+      if (sinkT > 0) {
+        final k = (sinkT / 1.25).clamp(0.0, 1.0);
+        c.drawOval(
+            Rect.fromCenter(
+                center: Offset(hx, 556), width: 20 + 34 * k, height: 8 + 10 * k),
+            Paint()..color = Color.fromRGBO(90, 68, 36, 0.35 + 0.5 * k));
+      }
+    }
+
     // النخل's palms: one frond per palm, and the frond is always there so the
     // cluster always has a visible source. Only the palms that drop something
     // are drawn, so nothing overhead is decoration competing with the hazard.
@@ -4124,7 +4315,7 @@ class GeidiGame extends FlameGame {
     // One flat, desaturated band at the horizon. The sky above it is empty on
     // purpose: everything he can collide with has to be the loudest thing on
     // the screen, and a busy backdrop is what made the palm disappear into it.
-    final p = fieldPal;
+    final p = level.land == 4 ? sahraPal : fieldPal;
     final far = _lighten(p.hillA, 0.5);
     c.drawRect(Rect.fromLTWH(_viewX - 400, groundY - 34, _viewW + 800, 34),
         Paint()..color = far);
@@ -4297,6 +4488,18 @@ class GeidiGame extends FlameGame {
     // blink on and off for the length of the invulnerability, so a lost heart
     // is something he sees happen and not just a number changing up top
     if (!dead && invuln > 0 && ((invuln * 16).floor() % 2 == 1)) return;
+    // in the soft sand he goes down as the pit opens: cut his body off at the
+    // sand line so the sinking is something he can see, not a hidden timer
+    if (sinkT > 0) {
+      final k = (sinkT / 1.25).clamp(0.0, 1.0);
+      c.save();
+      c.clipRect(Rect.fromLTRB(camX - 300, -800, camX + designW + 300,
+          560.0 + 30.0 * k));
+      c.translate(0, 30.0 * k);
+      _drawHeroNow(c);
+      c.restore();
+      return;
+    }
     _drawHeroNow(c);
   }
 
