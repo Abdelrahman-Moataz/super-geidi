@@ -141,10 +141,25 @@ class Save {
 
 class GeidiApp extends StatelessWidget {
   const GeidiApp({super.key});
+
   @override
   Widget build(BuildContext context) => MaterialApp(
         debugShowCheckedModeBanner: false,
         title: 'سوبر جعيدي',
+        // Landscape is the game. A phone held upright gets a plain screen that
+        // says so, drawn over the app rather than in place of it, so the page
+        // underneath keeps its state and the moment he turns the phone the game
+        // is back where he left it - no reload, no tap, nothing lost.
+        builder: (context, child) {
+          final size = MediaQuery.of(context).size;
+          final portrait = size.height > size.width;
+          return Stack(
+            children: [
+              if (child != null) Positioned.fill(child: child),
+              if (portrait) const Positioned.fill(child: RotateGate()),
+            ],
+          );
+        },
         home: (Uri.base.queryParameters['dir'] ?? '') != ''
             ? DirPage(dir: int.tryParse(Uri.base.queryParameters['dir'] ?? '0') ?? 0)
             : (Uri.base.queryParameters['cmp'] ?? '0') == '1'
@@ -160,6 +175,44 @@ class GeidiApp extends StatelessWidget {
                     ? const HomePage()
                     : const GamePage(),
       );
+}
+
+// ------------------------------------------------------- turn the phone
+// One line, one clear picture, a plain background. No screenshot of text and
+// no asset: it is a glyph and a sentence, so it is sharp at any size.
+class RotateGate extends StatelessWidget {
+  const RotateGate({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: Container(
+        color: const Color(0xFF0B0F14),
+        alignment: Alignment.center,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.screen_rotation,
+                size: 92, color: const Color(0xFFFFE7A8).withValues(alpha: 0.9)),
+            const SizedBox(height: 18),
+            const Text('لف الموبايل بالعرض',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                    fontFamily: 'Cairo',
+                    fontSize: 26,
+                    fontWeight: FontWeight.w700,
+                    color: Colors.white)),
+            const SizedBox(height: 8),
+            const Text('اللعبة بتتلعب والموبايل في وضع أفقي',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                    fontFamily: 'Cairo', fontSize: 16, color: Color(0xFF8A7F6B))),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 // ------------------------------------------------------- the front door
@@ -330,10 +383,30 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
   // A phone that leaves the foreground may never come back, so the file goes to
   // disk now; and the level stops with it, because a game that keeps stepping
   // while hidden comes back with a frame worth several seconds in it.
+  // rotating is not a teardown: the game keeps its level, its straw and its
+  // hearts, and only the paused flag changes
+  @override
+  void didChangeMetrics() {
+    final size = MediaQuery.of(context).size;
+    final portrait = size.height > size.width;
+    if (portrait == _portrait) return;
+    _portrait = portrait;
+    if (portrait) {
+      game.paused = true;
+      game.stopAllAudio();
+      game.pauseMusic();
+      Save.flush();
+    } else if (!_selectOpen && !_shopOpen && !_pauseOpen) {
+      game.paused = false;
+      game.resumeMusic();
+    }
+    if (mounted) setState(() {});
+  }
+
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      game.paused = _selectOpen || _shopOpen || _pauseOpen;
+      game.paused = _selectOpen || _shopOpen || _pauseOpen || _portrait;
       if (!game.paused) game.resumeMusic();
       return;
     }
@@ -408,13 +481,18 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
   }
 
   bool _selectOpen = false;
+  // the phone is upright: the rotate screen is over the game, so the level
+  // stops underneath it instead of running on behind a covered screen
+  bool _portrait = false;
   int _selectLand = 0;
   bool _shopOpen = false;
   bool _pauseOpen = false;
 
   @override
   Widget build(BuildContext context) {
-    game.paused = _selectOpen || _shopOpen || _pauseOpen;
+    final mq = MediaQuery.of(context).size;
+    _portrait = mq.height > mq.width;
+    game.paused = _selectOpen || _shopOpen || _pauseOpen || _portrait;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
