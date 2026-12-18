@@ -2317,8 +2317,11 @@ class GeidiGame extends FlameGame {
   // the art and are always reachable by a thumb. Hit-tested as circles.
   double get _trayBottom => size.y - insetBottom;
 
-  Rect _gameRect(Size sz) => Rect.fromLTWH(
-      0, 0, sz.width, sz.height - insetBottom - _bandHeight(sz));
+  // the play area is the whole screen: the field, the crops and the water run
+  // to the bottom edge, and the controls lie on top of the scene rather than in
+  // a strip cut out of it
+  Rect _gameRect(Size sz) =>
+      Rect.fromLTWH(0, 0, sz.width, sz.height - insetBottom);
 
   double _bandHeight(Size sz) {
     final portrait = sz.height > sz.width;
@@ -2335,8 +2338,11 @@ class GeidiGame extends FlameGame {
   double _scaleFor(Size sz) => _gameRect(sz).width / _viewWidth(sz);
 
   double _camYFor(Size sz) {
-    final gr = _gameRect(sz);
-    final viewH = gr.height / _scaleFor(sz);
+    // framing is unchanged: the camera still frames the world as if the bottom
+    // band were reserved, so the ground line sits above the controls and the
+    // scene simply carries on underneath them
+    final viewH =
+        (sz.height - insetBottom - _bandHeight(sz)) / _scaleFor(sz);
     final groundFrac = sz.height > sz.width ? 0.76 : 0.84;
     return groundY - viewH * groundFrac;
   }
@@ -3096,17 +3102,51 @@ class GeidiGame extends FlameGame {
     for (final wtr in level.water) {
       final x0 = wtr[0], x1 = wtr[1], w = x1 - x0;
       if (x1 < _viewX - 100 || x0 > _viewX + _viewW + 100) continue;
-      const lip = groundY + 32;
-      c.drawRect(Rect.fromLTWH(x0, groundY, w, 360), Paint()..color = p.soilDark.withValues(alpha: 0.85));
-      c.drawRect(Rect.fromLTWH(x0, groundY, 14, 360), Paint()..color = p.soilDark);
-      c.drawRect(Rect.fromLTWH(x1 - 14, groundY, 14, 360), Paint()..color = p.soilDark);
-      c.drawRect(Rect.fromLTWH(x0 + 14, lip, w - 28, 340), Paint()..color = p.water);
-      c.drawRect(Rect.fromLTWH(x0 + 14, lip, w - 28, 10), Paint()..color = p.waterTop);
-      c.drawRect(Rect.fromLTWH(x0 - 16, groundY - 2, 30, 14), Paint()..color = p.grass);
-      c.drawRect(Rect.fromLTWH(x1 - 14, groundY - 2, 30, 14), Paint()..color = p.grass);
+      const lip = groundY + 26;
+      // The canal has to be obvious from a standing start, because the whole of
+      // this land is the jump over it. So: a cut you can see the sides of, a
+      // water surface brighter than anything else on the ground, depth that
+      // darkens as it goes down, and a lit lip on both banks.
+      c.drawRect(Rect.fromLTWH(x0, groundY, w, 360),
+          Paint()..color = const Color(0xFF2A1B10));
+      c.drawRect(Rect.fromLTWH(x0, groundY - 6, 18, 366),
+          Paint()..color = const Color(0xFF6B4A2A));
+      c.drawRect(Rect.fromLTWH(x1 - 18, groundY - 6, 18, 366),
+          Paint()..color = const Color(0xFF6B4A2A));
+      c.drawRect(Rect.fromLTWH(x0, groundY - 6, 18, 5),
+          Paint()..color = const Color(0xFF9A6E3F));
+      c.drawRect(Rect.fromLTWH(x1 - 18, groundY - 6, 18, 5),
+          Paint()..color = const Color(0xFF9A6E3F));
+      final waterRect = Rect.fromLTWH(x0 + 18, lip, w - 36, 334);
+      c.drawRect(
+          waterRect,
+          Paint()
+            ..shader = ui.Gradient.linear(
+                Offset(0, lip), Offset(0, lip + 220), [
+              p.waterTop,
+              p.water,
+              const Color(0xFF123A52),
+            ], [0.0, 0.35, 1.0]));
+      c.drawRect(Rect.fromLTWH(x0 + 18, lip, w - 36, 4),
+          Paint()..color = const Color(0xFFE6F7FF));
+      for (var i = 0; i < 3; i++) {
+        final dx = x0 + 26 + i * ((w - 52) / 3);
+        c.drawRect(Rect.fromLTWH(dx, lip + 12, (w - 52) / 5, 3),
+            Paint()..color = const Color(0x88FFFFFF));
+      }
+      c.drawRect(Rect.fromLTWH(x0 - 16, groundY - 8, 34, 16),
+          Paint()..color = p.grass);
+      c.drawRect(Rect.fromLTWH(x1 - 18, groundY - 8, 34, 16),
+          Paint()..color = p.grass);
+      c.drawRect(Rect.fromLTWH(x0 + 14, groundY - 4, 6, 60),
+          Paint()..color = const Color(0x66000000));
+      c.drawRect(Rect.fromLTWH(x1 - 20, groundY - 4, 6, 60),
+          Paint()..color = const Color(0x66000000));
       for (var i = 0; i < 4; i++) {
-        final rx = x0 + 6 + i * 7.0;
-        c.drawRect(Rect.fromLTWH(rx, groundY - 34, 3, 34), Paint()..color = p.reed);
+        c.drawRect(Rect.fromLTWH(x0 - 10 + i * 6.0, groundY - 40, 3, 40),
+            Paint()..color = p.reed);
+        c.drawRect(Rect.fromLTWH(x1 - 8 + i * 6.0, groundY - 40, 3, 40),
+            Paint()..color = p.reed);
       }
     }
 
@@ -3570,25 +3610,33 @@ class GeidiGame extends FlameGame {
     final band = _bandHeight(sz);
     final trayTop = sz.height - insetBottom - band;
 
-    // control tray: the front of the same field, not a black band. Deep soil,
-    // a lit lip along its top edge and a couple of furrows, so it belongs to
-    // the scene without asking for attention.
-    final tray = Rect.fromLTWH(0, trayTop, sz.width, sz.height - trayTop);
+    // No panel: the scene runs to the bottom edge and the controls sit on it.
+    // A soft scrim that fades in from nothing keeps them legible without
+    // turning the bottom of the screen into a bar, and a pool of shade sits
+    // under each cluster so a thumb finds it without looking.
+    final scrimTop = trayTop - 24;
     c.drawRect(
-        tray,
+        Rect.fromLTWH(0, scrimTop, sz.width, sz.height - scrimTop),
         Paint()
           ..shader = ui.Gradient.linear(
-              Offset(0, trayTop), Offset(0, sz.height), [
-            const Color(0xFF33261A),
-            const Color(0xFF1D1610),
-          ]));
-    c.drawRect(Rect.fromLTWH(0, trayTop, sz.width, 2),
-        Paint()..color = const Color(0xFF4A3722));
-    for (var i = 0; i < 3; i++) {
-      final y = trayTop + 14.0 + i * 12;
-      c.drawRect(Rect.fromLTWH(0, y, sz.width, 1),
-          Paint()..color = const Color(0x14000000));
+              Offset(0, scrimTop), Offset(0, sz.height), [
+            const Color(0x00000000),
+            const Color(0x4D140C05),
+            const Color(0x8A140C05),
+          ], [0.0, 0.45, 1.0]));
+    void pool(Offset at, double r) {
+      c.drawCircle(
+          at,
+          r,
+          Paint()
+            ..shader = ui.Gradient.radial(
+                at, r, [const Color(0x66140C05), const Color(0x00140C05)]));
     }
+
+    for (final b in _buttons(sz)) {
+      pool(b.c, b.r * 1.7);
+    }
+    pool(_stick(sz).$1, _stick(sz).$2 * 1.5);
 
     // foreground grass at the foot of the field
     final fgTop = gr.bottom - 26;
@@ -3729,8 +3777,13 @@ class GeidiGame extends FlameGame {
       // numbers do later: it was drawn past the bottom edge and read as half a
       // word in landscape
       final capY = math.min(b.c.dy + b.r + 3, sz.height - insetBottom - 18);
+      // a dark halo under the word, because it now sits on crops and water
+      for (final d in const [Offset(-1.2, 0), Offset(1.2, 0), Offset(0, -1.2), Offset(0, 1.2)]) {
+        _text(c, b.caption, Offset(b.c.dx + d.dx, capY + d.dy), 15,
+            const Color(0x99000000), align: TextAlign.center, maxWidth: 120);
+      }
       _text(c, b.caption, Offset(b.c.dx, capY), 15,
-          const Color(0xCCFFFFFF), align: TextAlign.center, maxWidth: 120);
+          const Color(0xFFFFF3D2), align: TextAlign.center, maxWidth: 120);
     }
 
     if (finished || dead) {
@@ -5650,9 +5703,9 @@ void _chibi(Canvas c, CharSpec me, double t, bool moving, double phase, double b
 double _swingArc(double swing) {
   // the swing timer runs 0.34 down to 0; p is 0 at the start and 1 at the end
   final p = (1.0 - swing / 0.34).clamp(0.0, 1.0);
-  if (p < 0.18) return -1.15 * (p / 0.18); // wind up, back and high
-  if (p < 0.48) return -1.15 + 2.55 * ((p - 0.18) / 0.30); // the strike
-  return 1.40 - 1.05 * ((p - 0.48) / 0.52); // follow through, then settle
+  if (p < 0.22) return -1.70 * (p / 0.22); // wind up: the naboot goes overhead
+  if (p < 0.50) return -1.70 + 3.20 * ((p - 0.22) / 0.28); // the chop comes down
+  return 1.50 - 1.15 * ((p - 0.50) / 0.50); // low follow-through, then settle
 }
 
 double _propAngle(double rest, bool moving, double phase, double t, double swing) {
