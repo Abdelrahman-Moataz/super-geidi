@@ -1898,7 +1898,13 @@ class GeidiGame extends FlameGame {
 
     // canal: a splash when he goes in or skims the surface, and he wades slow
     final overWater = level.water.any((w) => hx > w[0] - 4 && hx < w[1] + 4);
-    if (onGround && !overWater) lastSafeX = hx;
+    // remember only ground that is a clear step back from the lip, so a respawn
+    // is never on the edge he just fell off
+    if (onGround &&
+        !overWater &&
+        level.water.every((w) => hx < w[0] - 90 || hx > w[1] + 90)) {
+      lastSafeX = hx;
+    }
     if (overWater && splashCd <= 0) {
       if (hy > groundY + 24 && vy > 0) {
         _splash(hx, groundY + 34, 16, 1.0);
@@ -1916,11 +1922,22 @@ class GeidiGame extends FlameGame {
     if (!dead && hy > groundY + 30) {
       _splash(hx, groundY + 30, 14, 1.0);
       _play('stomp', 0.3);
+      final costs = invuln <= 0;
       hx = lastSafeX;
       hy = groundY;
       vy = 0;
       onGround = true;
-      _hurt();
+      vx = 0;
+      analog = 0;
+      stickKnob = Offset.zero;
+      if (costs) {
+        _hurt();
+      } else {
+        // already blinking from the last fall: this one is free, and the blink
+        // restarts, so a thumb held at the canal cannot take a second heart
+        invuln = math.max(invuln, 1.0);
+        haptics.buzz(20);
+      }
     }
 
     // coins
