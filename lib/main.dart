@@ -2017,8 +2017,9 @@ class GeidiGame extends FlameGame {
   double shoutCd = 0, splashCd = 0;
   double wadeT = 0; // canal: he wades out slowly, no heart lost
   final Map<int, double> insOff = {};
-  final Map<int, double> insFlee = {};
+  // which way each bug is walking in its patrol, so it turns instead of drifting
   final Map<int, double> insDir = {};
+  final Map<int, double> insFlee = {};
 
   bool _autoWalk = false;
   bool paused = false;
@@ -2580,7 +2581,16 @@ class GeidiGame extends FlameGame {
     for (final ob in level.obstacles) {
       final ox = ob[0], ow = ob[1], oh = ob[2];
       final top = groundY - oh;
-      if (hy > top + 2 && hx + 15 > ox - ow / 2 && hx - 15 < ox + ow / 2) {
+      final within = hx + 15 > ox - ow / 2 && hx - 15 < ox + ow / 2;
+      // coming down on top of it: he lands on it, the way he lands on a
+      // platform. Without this a jump that ended over the obstacle was pushed
+      // back to the side he came from, which is what made the straw pile look
+      // impossible to pass.
+      if (within && vy >= 0 && hy <= top + 14 && hy - vy * dt <= top + 20) {
+        hy = top;
+        vy = 0;
+        onGround = true;
+      } else if (within && hy > top + 2) {
         hx = vx >= 0 ? ox - ow / 2 - 15 : ox + ow / 2 + 15;
         vx = 0;
       }
@@ -2829,21 +2839,25 @@ class GeidiGame extends FlameGame {
     // insects
     for (var i = 0; i < level.insects.length; i++) {
       if (killed.contains(i)) continue;
-      // they come for him: each bug walks toward the hero, slower than he can
-      // run, and only within its own patch of field so the level keeps its shape
+      // A patrol, not a hunt: every bug paces its own stretch of field at a
+      // steady speed and turns at the ends of it. It never steers toward him
+      // and never speeds up when he is close, so the movement is something he
+      // can read and time rather than something that comes at him.
       final kind = i < level.insectKind.length ? level.insectKind[i] : 0;
       var off = insOff[i] ?? 0.0;
       final wob = math.sin(t * 1.6 + i) * _insSway;
-      final ix0 = level.insects[i].dx + wob + off;
-      final toHero = hx - ix0;
-      final dir = toHero.abs() < 6 ? 0.0 : (toHero > 0 ? 1.0 : -1.0);
-      // quicker once he is close, so it reads as coming for him
-      final near = toHero.abs() < 460 ? 1.0 : 0.55;
-      // each kind comes at him its own way: the ground bug walks, the hopper
-      // closes in hops and is only low at the bottom of one, the flyer holds
-      // the air over the bank and drifts
-      final speed = kind == 2 ? 118.0 : (kind == 1 ? 138.0 : 165.0);
-      var step = (off + dir * speed * near * dt).clamp(-320.0, 320.0);
+      var dir = insDir[i] ?? 1.0;
+      final speed = kind == 2 ? 110.0 : (kind == 1 ? 120.0 : 140.0);
+      var step = off + dir * speed * dt;
+      const patrol = 96.0; // how far each bug walks from where it started
+      if (step > patrol) {
+        step = patrol;
+        dir = -1.0;
+      } else if (step < -patrol) {
+        step = -patrol;
+        dir = 1.0;
+      }
+      insDir[i] = dir;
       // Nothing that walks stands on water. A ground bug that would step into
       // a canal stops at the bank instead, so he never has to jump through one
       // hanging in the middle of the gap. The flyer is the exception: it is
