@@ -3167,27 +3167,61 @@ class GeidiGame extends FlameGame {
       final kind = ob[3];
       if (ox < _viewX - 200 || ox > _viewX + _viewW + 200) continue;
       if (kind == 0) {
-        final trunk = Paint()
-          ..color = const Color(0xFF6B4A2A)
-          ..strokeWidth = 14
-          ..strokeCap = StrokeCap.round;
-        c.drawLine(
-            Offset(ox, groundY + 4), Offset(ox - 6, groundY - oh + 16), trunk);
-        final frond = Paint()..color = const Color(0xFF2F7A3A);
-        for (var i = 0; i < 6; i++) {
-          final a = -math.pi + i * (math.pi / 5);
+        // A palm that is OBVIOUSLY in the play space: it leans, its trunk is
+        // twice as thick as the ones in the backdrop, its fronds droop instead
+        // of fanning out in a circle, and it stands on a hard shadow. If a
+        // player cannot tell it from the scenery, it is a trap, not an obstacle.
+        const lean = 16.0;
+        final base = Offset(ox, groundY + 2);
+        final crown = Offset(ox + lean, groundY - oh);
+        c.drawOval(
+            Rect.fromCenter(
+                center: Offset(ox + 30, groundY + 8), width: 104, height: 20),
+            Paint()..color = const Color(0x59000000));
+        final trunk = Path()
+          ..moveTo(base.dx - 12, base.dy)
+          ..quadraticBezierTo(base.dx - 2 + lean * 0.5, groundY - oh * 0.5,
+              crown.dx - 7, crown.dy)
+          ..lineTo(crown.dx + 7, crown.dy)
+          ..quadraticBezierTo(base.dx + 8 + lean * 0.5, groundY - oh * 0.5,
+              base.dx + 12, base.dy)
+          ..close();
+        c.drawPath(trunk, Paint()..color = const Color(0xFF7A5230));
+        final ring = Paint()
+          ..color = const Color(0xFF5E3D22)
+          ..strokeWidth = 2.5;
+        for (var i = 1; i < 6; i++) {
+          final f = i / 6;
+          final cx = base.dx + lean * f * f;
+          final cy = groundY - oh * f;
+          c.drawLine(Offset(cx - 10 + 4 * f, cy), Offset(cx + 10 - 4 * f, cy),
+              ring);
+        }
+        c.drawCircle(Offset(crown.dx - 5, crown.dy + 8), 6,
+            Paint()..color = const Color(0xFF5A3A1E));
+        c.drawCircle(Offset(crown.dx + 6, crown.dy + 10), 5,
+            Paint()..color = const Color(0xFF5A3A1E));
+        for (var i = 0; i < 5; i++) {
+          final a = -2.5 + i * 0.62;
+          final tip = Offset(crown.dx + math.cos(a) * 62,
+              crown.dy + math.sin(a) * 30 + 26);
+          final mid = Offset(crown.dx + math.cos(a) * 34,
+              crown.dy + math.sin(a) * 18 - 8);
+          final leaf = Path()
+            ..moveTo(crown.dx, crown.dy)
+            ..quadraticBezierTo(mid.dx - 10, mid.dy - 12, tip.dx, tip.dy)
+            ..quadraticBezierTo(mid.dx + 12, mid.dy + 6, crown.dx, crown.dy)
+            ..close();
+          c.drawPath(leaf, Paint()..color = const Color(0xFF245F2C));
           c.drawPath(
               Path()
-                ..moveTo(ox - 6, groundY - oh + 14)
-                ..lineTo(ox - 6 + math.cos(a) * 44,
-                    groundY - oh + 14 + math.sin(a) * 30)
-                ..lineTo(ox - 6 + math.cos(a + 0.35) * 26,
-                    groundY - oh + 14 + math.sin(a + 0.35) * 18)
-                ..close(),
-              frond);
+                ..moveTo(crown.dx, crown.dy)
+                ..quadraticBezierTo(mid.dx, mid.dy - 2, tip.dx, tip.dy),
+              Paint()
+                ..color = const Color(0xFF3C8A3F)
+                ..style = PaintingStyle.stroke
+                ..strokeWidth = 2.5);
         }
-        c.drawCircle(Offset(ox - 6, groundY - oh + 14), 9,
-            Paint()..color = const Color(0xFF8A5F39));
       } else {
         final mound = Rect.fromLTWH(ox - ow / 2, groundY - oh, ow, oh);
         c.drawPath(
