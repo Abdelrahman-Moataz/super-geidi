@@ -1535,6 +1535,10 @@ class Level {
   final List<int> crateKind = [];
   final List<Offset> insects = [];
   final List<int> insectKind = []; // 0 walks him down, 1 hops, 2 flies
+  // things standing in the field that he has to get past: [x, width, height,
+  // kind] with kind 0 a palm and 1 a pile of straw. Solid, and low enough to
+  // jump: an obstacle, not a wall.
+  final List<List<double>> obstacles = [];
   double flagX = 0;
   double endX = 0;
   String get name => landNames[land];
@@ -1663,6 +1667,33 @@ Level buildLevel(int index, [int land = 0]) {
   }
   }
   lv.flagX = lv.endX - 140.0;
+
+  // Obstacles: one palm and one straw pile on every level, on open ground, at
+  // least 150 px from a canal edge so jumping one is never also jumping water,
+  // and at least 160 px from a crate so they do not stack.
+  for (final spec in <List<double>>[
+    [0, 54, 96], // a palm
+    [1, 86, 62], // a pile of straw
+  ]) {
+    final kind = spec[0], w = spec[1], h = spec[2];
+    for (var x = lv.endX * 0.28; x < lv.endX * 0.88; x += 40) {
+      final clearOfWater =
+          lv.water.every((c) => x + w / 2 < c[0] - 90 || x - w / 2 > c[1] + 90);
+      final clearOfCrates = lv.crates.every((c) => (c.dx - x).abs() > 170);
+      final clearOfPlanks = lv.planks.every((pl) => (pl[0] - x).abs() > 200);
+      final onGround = lv.ground
+          .any((g) => x - w / 2 > g[0] + 60 && x + w / 2 < g[1] - 60);
+      final clearOfOthers = lv.obstacles.every((o) => (o[0] - x).abs() > 220);
+      if (clearOfWater &&
+          clearOfCrates &&
+          onGround &&
+          clearOfOthers &&
+          clearOfPlanks) {
+        lv.obstacles.add([x, w, h, kind]);
+        break;
+      }
+    }
+  }
 
   // straw along every bank, an arc over every canal so a jump pays, and one
   // coin on every platform
@@ -2543,6 +2574,17 @@ class GeidiGame extends FlameGame {
         vx += (targetVx - vx).sign * accel * dt;
       }
     }
+    // obstacles: solid from the ground up, so he has to go over them. Low
+    // enough that a jump clears them, and never placed across a canal, so they
+    // ask for a decision rather than blocking the only way through.
+    for (final ob in level.obstacles) {
+      final ox = ob[0], ow = ob[1], oh = ob[2];
+      final top = groundY - oh;
+      if (hy > top + 2 && hx + 15 > ox - ow / 2 && hx - 15 < ox + ow / 2) {
+        hx = vx >= 0 ? ox - ow / 2 - 15 : ox + ow / 2 + 15;
+        vx = 0;
+      }
+    }
     if (wadeT > 0) vx *= 0.4; // climbing out of the canal: slow, and that is the cost
     if (vx.abs() < 12 && targetVx.abs() < 1) vx = 0;
     if (vx != 0) facingRight = vx > 0;
@@ -2801,7 +2843,25 @@ class GeidiGame extends FlameGame {
       // closes in hops and is only low at the bottom of one, the flyer holds
       // the air over the bank and drifts
       final speed = kind == 2 ? 118.0 : (kind == 1 ? 138.0 : 165.0);
-      off = (off + dir * speed * near * dt).clamp(-320.0, 320.0);
+      var step = (off + dir * speed * near * dt).clamp(-320.0, 320.0);
+      // Nothing that walks stands on water. A ground bug that would step into
+      // a canal stops at the bank instead, so he never has to jump through one
+      // hanging in the middle of the gap. The flyer is the exception: it is
+      // meant to be over the water.
+      if (kind != 2) {
+        // the body of the bug, not just its next step: the sway alone is +-34,
+        // so it has to be held well clear of the bank or the sway carries it out
+        var base = level.insects[i].dx + step;
+        for (final w in level.water) {
+          if (base > w[0] - 46 && base < w[1] + 46) {
+            base = (base - (w[0] - 46)) < ((w[1] + 46) - base)
+                ? w[0] - 46
+                : w[1] + 46;
+          }
+        }
+        step = (base - level.insects[i].dx).clamp(-320.0, 320.0);
+      }
+      off = step;
       insOff[i] = off;
       final ix = level.insects[i].dx + wob + off;
       double iy = level.insects[i].dy;
@@ -3098,6 +3158,61 @@ class GeidiGame extends FlameGame {
             ..close(),
           Paint()..color = p.grass,
         );
+      }
+    }
+
+    // obstacles: a palm or a pile of straw, standing on the ground
+    for (final ob in level.obstacles) {
+      final ox = ob[0], ow = ob[1], oh = ob[2];
+      final kind = ob[3];
+      if (ox < _viewX - 200 || ox > _viewX + _viewW + 200) continue;
+      if (kind == 0) {
+        final trunk = Paint()
+          ..color = const Color(0xFF6B4A2A)
+          ..strokeWidth = 14
+          ..strokeCap = StrokeCap.round;
+        c.drawLine(
+            Offset(ox, groundY + 4), Offset(ox - 6, groundY - oh + 16), trunk);
+        final frond = Paint()..color = const Color(0xFF2F7A3A);
+        for (var i = 0; i < 6; i++) {
+          final a = -math.pi + i * (math.pi / 5);
+          c.drawPath(
+              Path()
+                ..moveTo(ox - 6, groundY - oh + 14)
+                ..lineTo(ox - 6 + math.cos(a) * 44,
+                    groundY - oh + 14 + math.sin(a) * 30)
+                ..lineTo(ox - 6 + math.cos(a + 0.35) * 26,
+                    groundY - oh + 14 + math.sin(a + 0.35) * 18)
+                ..close(),
+              frond);
+        }
+        c.drawCircle(Offset(ox - 6, groundY - oh + 14), 9,
+            Paint()..color = const Color(0xFF8A5F39));
+      } else {
+        final mound = Rect.fromLTWH(ox - ow / 2, groundY - oh, ow, oh);
+        c.drawPath(
+            Path()
+              ..moveTo(mound.left, groundY + 2)
+              ..quadraticBezierTo(
+                  mound.center.dx, mound.top - 10, mound.right, groundY + 2)
+              ..close(),
+            Paint()..color = const Color(0xFFD9A93F));
+        c.drawPath(
+            Path()
+              ..moveTo(mound.left + 6, groundY + 2)
+              ..quadraticBezierTo(
+                  mound.center.dx, mound.top + 6, mound.right - 6, groundY + 2)
+              ..close(),
+            Paint()..color = const Color(0xFFEFC968));
+        final strand = Paint()
+          ..color = const Color(0xFFB8872E)
+          ..strokeWidth = 2.5;
+        for (var i = 0; i < 7; i++) {
+          final t = i / 6;
+          final sx = mound.left + 10 + t * (ow - 20);
+          c.drawLine(Offset(sx, groundY - 2),
+              Offset(sx + 10 - 20 * t, groundY - oh * 0.9 - 6), strand);
+        }
       }
     }
 
@@ -5739,11 +5854,15 @@ void _chibi(Canvas c, CharSpec me, double t, bool moving, double phase, double b
 // motion for every character that holds something, and it changes nothing about
 // what the swing reaches: the hit boxes still key off the timer, not this.
 double _swingArc(double swing) {
-  // the swing timer runs 0.34 down to 0; p is 0 at the start and 1 at the end
+  // The swing timer runs 0.34 down to 0; p is 0 at the start and 1 at the end.
+  // Three beats, so the eye can see a lift and then a chop rather than one
+  // continuous wobble: raise, hold it up for a moment, then come down. The
+  // total time is unchanged, so the attack does not land any later.
   final p = (1.0 - swing / 0.34).clamp(0.0, 1.0);
-  if (p < 0.22) return -1.70 * (p / 0.22); // wind up: the naboot goes overhead
-  if (p < 0.50) return -1.70 + 3.20 * ((p - 0.22) / 0.28); // the chop comes down
-  return 1.50 - 1.15 * ((p - 0.50) / 0.50); // low follow-through, then settle
+  if (p < 0.30) return -1.60 * (p / 0.30); // the lift: the naboot goes up
+  if (p < 0.42) return -1.60; // held overhead, one clear beat
+  if (p < 0.62) return -1.60 + 3.10 * ((p - 0.42) / 0.20); // the chop
+  return 1.50 - 1.10 * ((p - 0.62) / 0.38); // low follow-through, then settle
 }
 
 double _propAngle(double rest, bool moving, double phase, double t, double swing) {

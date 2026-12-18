@@ -95,4 +95,26 @@ void main() {
       }
     }
   });
+
+  test('every obstacle can be jumped and none stands over water', () {
+    // his jump clears 131 px; an obstacle taller than that is a wall
+    for (var land = 0; land < 2; land++) {
+      for (var i = 0; i < fieldLevelCount; i++) {
+        final lv = buildLevel(i, land);
+        for (final ob in lv.obstacles) {
+          print('OBSTACLE land=$land level=${i + 1} x=${ob[0].toInt()} '
+              'w=${ob[1].toInt()} h=${ob[2].toInt()} kind=${ob[3].toInt()}');
+          expect(ob[2], lessThan(131),
+              reason: 'an obstacle ${ob[2].toInt()} px tall cannot be jumped');
+          for (final w in lv.water) {
+            final left = ob[0] - ob[1] / 2;
+            final right = ob[0] + ob[1] / 2;
+            expect(right < w[0] || left > w[1], isTrue,
+                reason: 'an obstacle stands over the canal at '
+                    '${w[0].toInt()}-${w[1].toInt()}');
+          }
+        }
+      }
+    }
+  });
 }
