@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -49,7 +50,10 @@ class Save {
 
   static Future<void> load() async {
     try {
-      _p = await SharedPreferences.getInstance();
+      // never let storage hold up the first frame: if it does not answer in
+      // three seconds the game still starts, it just forgets this session
+      _p = await SharedPreferences.getInstance()
+          .timeout(const Duration(seconds: 3));
       straw = _p!.getInt(_kStraw) ?? 0;
       ownedMask = _p!.getInt(_kOwned) ?? 1;
       charIndex = _p!.getInt(_kChar) ?? 0;
