@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'haptics_stub.dart' if (dart.library.js_interop) 'haptics_web.dart' as haptics;
+import 'download_stub.dart' if (dart.library.js_interop) 'download_web.dart' as dl;
+import 'package:flutter/foundation.dart' show kIsWeb;
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flame/game.dart';
@@ -424,6 +426,13 @@ class _HomePageState extends State<HomePage> {
                         ),
                       ],
                     ),
+                    // On the web the game also lives on a phone: one button
+                    // here, pointing at the fixed download, so there is only
+                    // ever one page to remember.
+                    if (kIsWeb) ...[
+                      const SizedBox(height: 10),
+                      geidiButton('نزّل للأندرويد', onTap: dl.openApk),
+                    ],
                   ],
                 ),
               ),
