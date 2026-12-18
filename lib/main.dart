@@ -3610,10 +3610,37 @@ class GeidiGame extends FlameGame {
     final band = _bandHeight(sz);
     final trayTop = sz.height - insetBottom - band;
 
-    // No panel: the scene runs to the bottom edge and the controls sit on it.
-    // A soft scrim that fades in from nothing keeps them legible without
-    // turning the bottom of the screen into a bar, and a pool of shade sits
-    // under each cluster so a thumb finds it without looking.
+    // The front of the field, standing between him and the camera: a row of
+    // cane and crop tufts along the bottom edge, over the field's own soil. The
+    // controls sit on this rather than on a bar.
+    final bandTop = trayTop;
+    c.drawRect(Rect.fromLTWH(0, bandTop, sz.width, sz.height - bandTop),
+        Paint()..color = const Color(0xFF6E4A2C));
+    c.drawRect(Rect.fromLTWH(0, bandTop, sz.width, 6),
+        Paint()..color = const Color(0xFF8A5F39));
+    for (var x = -20.0; x < sz.width + 20; x += 26) {
+      final h = 26.0 + ((x.toInt() * 13) % 26);
+      c.drawLine(
+          Offset(x, sz.height),
+          Offset(x + 4, sz.height - h),
+          Paint()
+            ..color = const Color(0xFF3F7A33)
+            ..strokeWidth = 4);
+      c.drawPath(
+          Path()
+            ..moveTo(x + 4, sz.height - h * 0.6)
+            ..lineTo(x + 16, sz.height - h * 0.8)
+            ..lineTo(x + 5, sz.height - h * 0.45)
+            ..close(),
+          Paint()..color = const Color(0xFF4E8F3C));
+      c.drawPath(
+          Path()
+            ..moveTo(x + 3, sz.height - h * 0.35)
+            ..lineTo(x - 10, sz.height - h * 0.55)
+            ..lineTo(x + 2, sz.height - h * 0.2)
+            ..close(),
+          Paint()..color = const Color(0xFF4E8F3C));
+    }
     final scrimTop = trayTop - 24;
     c.drawRect(
         Rect.fromLTWH(0, scrimTop, sz.width, sz.height - scrimTop),
@@ -3621,8 +3648,8 @@ class GeidiGame extends FlameGame {
           ..shader = ui.Gradient.linear(
               Offset(0, scrimTop), Offset(0, sz.height), [
             const Color(0x00000000),
-            const Color(0x4D140C05),
-            const Color(0x8A140C05),
+            const Color(0x2E140C05),
+            const Color(0x66140C05),
           ], [0.0, 0.45, 1.0]));
     void pool(Offset at, double r) {
       c.drawCircle(
@@ -3638,8 +3665,9 @@ class GeidiGame extends FlameGame {
     }
     pool(_stick(sz).$1, _stick(sz).$2 * 1.5);
 
-    // foreground grass at the foot of the field
-    final fgTop = gr.bottom - 26;
+    // foreground grass at the foot of the field: it now sits at the top of the
+    // control band, and the crops below it carry on to the bottom edge
+    final fgTop = trayTop - 26;
     c.drawRect(Rect.fromLTWH(0, fgTop, sz.width, 26), Paint()..color = const Color(0xFF27602A));
     final tuft = Paint()..color = const Color(0xFF347F36);
     for (var x = -18.0; x < sz.width + 18; x += 30) {
