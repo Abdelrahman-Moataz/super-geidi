@@ -1671,24 +1671,46 @@ Level buildLevel(int index, [int land = 0]) {
   // Obstacles: one palm and one straw pile on every level, on open ground, at
   // least 150 px from a canal edge so jumping one is never also jumping water,
   // and at least 160 px from a crate so they do not stack.
-  for (final spec in <List<double>>[
-    [0, 54, 96], // a palm
-    [1, 86, 62], // a pile of straw
-  ]) {
+  // Only the field for now. In the canal land the clear ground is broken up by
+  // water, and the spots that pass the distance rules still leave him no room
+  // to jump, so an obstacle there becomes a wall. Better none in الترعة until
+  // it can be placed properly than one that blocks a crossing.
+  for (final spec in lv.land != 0
+      ? const <List<double>>[]
+      : <List<double>>[
+          [0, 54, 96], // a palm
+          [1, 86, 62], // a pile of straw
+        ]) {
     final kind = spec[0], w = spec[1], h = spec[2];
-    for (var x = lv.endX * 0.28; x < lv.endX * 0.88; x += 40) {
+    // never past the flag: an obstacle after it would be scenery he cannot
+    // reach, and it would sit where the level has already been won
+    for (var x = lv.endX * 0.28; x < lv.flagX - 140; x += 40) {
       final clearOfWater =
           lv.water.every((c) => x + w / 2 < c[0] - 90 || x - w / 2 > c[1] + 90);
       final clearOfCrates = lv.crates.every((c) => (c.dx - x).abs() > 170);
       final clearOfPlanks = lv.planks.every((pl) => (pl[0] - x).abs() > 200);
       final onGround = lv.ground
-          .any((g) => x - w / 2 > g[0] + 60 && x + w / 2 < g[1] - 60);
+          .any((g) => x - w / 2 > g[0] + 100 && x + w / 2 < g[1] - 100);
+      // He arrives from the left, so he needs a run-up there: at least 150 px
+      // of clear ground between the obstacle and whatever stops him before it,
+      // whether that is the end of the bank or the edge of a canal. Without
+      // this an obstacle could stand on the ten pixels past a canal, and no
+      // jump would get him over it.
+      var leftEdge = 0.0;
+      for (final g in lv.ground) {
+        if (x > g[0] && x < g[1]) leftEdge = g[0];
+      }
+      for (final c in lv.water) {
+        if (c[1] <= x && c[1] > leftEdge) leftEdge = c[1];
+      }
+      final hasRunUp = x - w / 2 - leftEdge >= 150;
       final clearOfOthers = lv.obstacles.every((o) => (o[0] - x).abs() > 220);
       if (clearOfWater &&
           clearOfCrates &&
           onGround &&
           clearOfOthers &&
-          clearOfPlanks) {
+          clearOfPlanks &&
+          hasRunUp) {
         lv.obstacles.add([x, w, h, kind]);
         break;
       }
