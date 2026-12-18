@@ -7,4 +7,7 @@ cd "$(dirname "$0")/.."
 cp android/gradle.properties /tmp/gradle.properties.keep
 trap 'cp /tmp/gradle.properties.keep android/gradle.properties' EXIT
 sed -i 's|^org.gradle.jvmargs=.*|org.gradle.jvmargs=-Xmx384m -XX:MaxMetaspaceSize=384m|' android/gradle.properties
+# R8 cannot finish in a 2 GB box's build window; keep it off for this local
+# build only. CI does not pass this property, so CI still shrinks.
+echo 'org.gradle.project.noshrink=true' >> android/gradle.properties
 flutter build apk --release "$@"

@@ -51,10 +51,13 @@ android {
 
     buildTypes {
         release {
-            // R8 shrinking needs more heap than this box can spare and the build
-            // never finishes inside it; off costs 4 MB of APK and nothing else.
-            isMinifyEnabled = false
-            isShrinkResources = false
+            // R8 shrinking is ON for CI. A local build on a small box cannot
+            // finish R8 inside its build window, so tool/build_apk_local.sh
+            // passes -Pnoshrink=true and only that local APK is unshrunk
+            // (about 4 MB bigger). CI never passes it.
+            val noShrink = (project.findProperty("noshrink") as String?) == "true"
+            isMinifyEnabled = !noShrink
+            isShrinkResources = !noShrink
             signingConfig = if (keystorePropsFile.exists())
                 signingConfigs.getByName("release")
             else signingConfigs.getByName("debug")
