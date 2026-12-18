@@ -185,11 +185,16 @@ class RotateGate extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Directionality(
-      textDirection: TextDirection.rtl,
-      child: Container(
-        color: const Color(0xFF0B0F14),
-        alignment: Alignment.center,
+    // a Material of its own: this screen sits above the app's pages, outside
+    // their Scaffolds, and text without a Material ancestor is drawn with the
+    // debug underline instead of as it will look in the game
+    return Material(
+      color: const Color(0xFF0B0F14),
+      child: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Container(
+          color: const Color(0xFF0B0F14),
+          alignment: Alignment.center,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -208,7 +213,8 @@ class RotateGate extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: TextStyle(
                     fontFamily: 'Cairo', fontSize: 16, color: Color(0xFF8A7F6B))),
-          ],
+            ],
+          ),
         ),
       ),
     );
