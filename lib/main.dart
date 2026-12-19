@@ -4,7 +4,7 @@ import 'dart:ui' as ui;
 
 import 'haptics_stub.dart' if (dart.library.js_interop) 'haptics_web.dart' as haptics;
 import 'download_stub.dart' if (dart.library.js_interop) 'download_web.dart' as dl;
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 
 import 'package:audioplayers/audioplayers.dart';
 import 'package:flame/game.dart';
@@ -2601,8 +2601,8 @@ class GeidiGame extends FlameGame {
 
   static const Map<String, double> _clipLen = {
     'jump': 0.79, 'hoe': 0.31, 'straw': 1.00, 'stomp': 0.23, 'hurt': 0.86, 'win': 2.19,
-    'voice_jump': 0.65, 'voice_attack': 1.29, 'voice_straw': 0.74, 'voice_stomp': 0.44,
-    'voice_win': 0.92, 'voice_milestone': 1.70,
+    'voice_jump': 0.62, 'voice_attack': 0.83, 'voice_straw': 0.44, 'voice_stomp': 0.31,
+    'voice_win': 0.83, 'voice_milestone': 1.35,
   };
   static const Map<String, double> _gap = {
     'straw': 0.11, 'stomp': 0.10, 'hoe': 0.13, 'jump': 0.16, 'hurt': 0.7, 'win': 1.2,
@@ -2787,19 +2787,38 @@ class GeidiGame extends FlameGame {
     }
   }
 
+  /// The two rules that decide whether a spoken line may start, kept as a pure
+  /// function so a test can prove the timing without a speaker: the same line
+  /// again too soon, and a less important line cutting in over one that is
+  /// still talking.
+  @visibleForTesting
+  static bool voiceAllowed(String name, double t, Map<String, double> lastAt,
+      double busyUntil, String now) {
+    final gap = _voiceGap[name] ?? 2.0;
+    if (t - (lastAt[name] ?? -99) < gap) return false; // the same line again too soon
+    if (busyUntil > t) {
+      final mine = _voicePri[name] ?? 0;
+      final theirs = _voicePri[now] ?? 0;
+      if (mine <= theirs) return false;
+    }
+    return true;
+  }
+
+  @visibleForTesting
+  static Map<String, double> get clipLenForTest => _clipLen;
+
+  @visibleForTesting
+  static Map<String, double> get voiceGapForTest => _voiceGap;
+
+  @visibleForTesting
+  static Map<String, int> get voicePriForTest => _voicePri;
+
   Future<void> _say(String name) async {
     if (!_audioReady) return;
     if (!Save.musicOn) return;
     final p = _sfx[name];
     if (p == null) return;
-    final gap = _voiceGap[name] ?? 2.0;
-    if (t - (_lastAt[name] ?? -99) < gap) return; // the same line again too soon
-    if (_voiceBusy > t) {
-      // someone is already talking: only a more important line may cut in
-      final mine = _voicePri[name] ?? 0;
-      final theirs = _voicePri[_voiceNow] ?? 0;
-      if (mine <= theirs) return;
-    }
+    if (!voiceAllowed(name, t, _lastAt, _voiceBusy, _voiceNow)) return;
     // the line this one is replacing has to actually stop: two voices at once
     // is the worst of the muddle, because the words themselves collide
     final prev = _voicePlayer;
