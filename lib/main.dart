@@ -6448,23 +6448,26 @@ void _chibi(Canvas c, CharSpec me, double t, bool moving, double phase, double b
     case 0: // the hoe, held out to the side, its own angle and grip
       c.save();
       c.translate(fh.dx, fh.dy);
-      c.rotate(_propAngle(0.44, moving, phase, t, swing));
+      // the naboot is the thing he is judged on, so it is drawn as a real
+      // tool: a thicker shaft and a wider blade, sized to read at phone size.
+      // The reach is unchanged - the hit boxes never look at this drawing.
+      c.rotate(_propAngle(0.34, moving, phase, t, swing));
       final pole = Path()
-        ..moveTo(-2.2, -7)
-        ..lineTo(2.2, -7)
-        ..lineTo(2.8, 33 * bh + 2)
-        ..lineTo(-1.4, 33 * bh + 2)
+        ..moveTo(-4.0, -24)
+        ..lineTo(4.0, -24)
+        ..lineTo(4.6, 22 * bh + 2)
+        ..lineTo(-3.0, 22 * bh + 2)
         ..close();
       c.drawPath(pole, Paint()..color = const Color(0xFF7A5230));
       c.drawPath(pole, line);
       c.save();
-      c.translate(0, -7);
+      c.translate(0, -24);
       c.rotate(-0.55);
       final blade = Path()
-        ..moveTo(-2, -3)
-        ..lineTo(15, -6)
-        ..lineTo(17, 0)
-        ..lineTo(-1, 4)
+        ..moveTo(-3, -4.5)
+        ..lineTo(23, -9)
+        ..lineTo(25.5, 0)
+        ..lineTo(-1.6, 6)
         ..close();
       c.drawPath(blade, Paint()..color = const Color(0xFF9AA0AC));
       c.drawPath(blade, line);
@@ -6687,11 +6690,16 @@ Offset _swingHand(double swing) {
   }
   if (p < 0.46) return const Offset(-5.0, -27.0);
   if (p < 0.62) {
+    // the strike carries the hand out in front of him, so the naboot ends the
+    // swing clear of his own silhouette instead of across his chest - that
+    // separation is what makes the hit read at phone size
     final q = (p - 0.46) / 0.16;
-    return Offset(-5.0 + 11.0 * q, -27.0 + 19.0 * q);
+    return Offset(-5.0 + 21.0 * q, -27.0 + 25.0 * q);
   }
+  // the follow-through picks up exactly where the strike left the hand, so the
+  // arm never jumps back to the body in one frame
   final q = (p - 0.62) / 0.38;
-  return Offset(5.0 - 5.0 * q, -4.0 + 4.0 * q);
+  return Offset(16.0 * (1 - q), -2.0 * (1 - q));
 }
 
 double _propAngle(double rest, bool moving, double phase, double t, double swing) {
