@@ -80,7 +80,8 @@ jobs:
           ls -l "$APK"
           sha256sum "$APK"
           keytool -printcert -jarfile "$APK" | grep -E "SHA256|Owner" | head -4
-          "$ANDROID_HOME/build-tools/"*/aapt2 dump badging "$APK" | head -2 || true
+          AAPT2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | tail -1)
+          "$AAPT2" dump badging "$APK" | head -2 || true
 
       - uses: actions/upload-artifact@v4
         with:
@@ -93,6 +94,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release upload latest-apk \
-            build/app/outputs/flutter-apk/app-release.apk#supergeidi.apk \
+          # The asset NAME has to be supergeidi.apk, because that is the file
+          # the fixed link asks for. `gh release upload file#label` only sets a
+          # label, so the built file is copied to that name first; otherwise the
+          # upload adds a second asset and the link keeps serving the old build.
+          cp build/app/outputs/flutter-apk/app-release.apk supergeidi.apk
+          gh release upload latest-apk supergeidi.apk \
             --clobber --repo "$GITHUB_REPOSITORY"
