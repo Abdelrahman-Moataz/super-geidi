@@ -22564,27 +22564,27 @@ f3=r}e3=c4.$1(!1)
 e4=c4.$1(!0)
 switch(f6.as){case 0:J.a2(m.save())
 m.translate(e3.a,e3.b)
-f5.eD(A.agL(0.44,f8,f9,f7,g1))
+f5.eD(A.agL(0.34,f8,f9,f7,g1))
 f3=f3.r
 e5=new A.L(f3,B.h,f0,f0,A.a([],i))
-e5.m(new A.S(-2.2,-7))
-e5.m(new A.C(2.2,-7))
-r=33*f1+2
-e5.m(new A.C(2.8,r))
-e5.m(new A.C(-1.4,r))
+e5.m(new A.S(-4,-24))
+e5.m(new A.C(4,-24))
+r=22*f1+2
+e5.m(new A.C(4.6,r))
+e5.m(new A.C(-3,r))
 e5.m(new A.ac())
 r=A.n()
 r.r=B.co.gj()
 f5.I(e5,r)
 f5.I(e5,f4)
 J.a2(m.save())
-m.translate(0,-7)
+m.translate(0,-24)
 f5.eD(-0.55)
 e6=new A.L(f3,B.h,f0,f0,A.a([],i))
-e6.m(new A.S(-2,-3))
-e6.m(new A.C(15,-6))
-e6.m(new A.C(17,0))
-e6.m(new A.C(-1,4))
+e6.m(new A.S(-3,-4.5))
+e6.m(new A.C(23,-9))
+e6.m(new A.C(25.5,0))
+e6.m(new A.C(-1.6,6))
 e6.m(new A.ac())
 i=A.n()
 i.r=B.hy.gj()
@@ -22830,12 +22830,12 @@ if(s<0.26)return-0.8*(s/0.26)
 if(s<0.46)return-0.8
 if(s<0.62)return-0.8+3.15*((s-0.46)/0.16)
 return 1.95-1.3*((s-0.62)/0.38)},
-azr(a){var s,r=B.e.b7(1-a/0.34,0,1)
-if(r<0.26){s=r/0.26
-return new A.d(-5*s,-27*s)}if(r<0.46)return B.Ma
-if(r<0.62){s=(r-0.46)/0.16
-return new A.d(-5+11*s,-27+19*s)}s=(r-0.62)/0.38
-return new A.d(5-5*s,-4+4*s)},
+azr(a){var s,r,q=B.e.b7(1-a/0.34,0,1)
+if(q<0.26){s=q/0.26
+return new A.d(-5*s,-27*s)}if(q<0.46)return B.Ma
+if(q<0.62){s=(q-0.46)/0.16
+return new A.d(-5+21*s,-27+25*s)}r=1-(q-0.62)/0.38
+return new A.d(16*r,-2*r)},
 agL(a,b,c,d,e){var s=b?Math.sin(c)*0.16:Math.sin(d*1.6)*0.05
 if(e<=0)return a+s
 return a+A.amR(e)+s*0.4},
