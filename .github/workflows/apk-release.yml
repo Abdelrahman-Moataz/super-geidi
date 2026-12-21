@@ -1,0 +1,107 @@
+name: APK for the fixed download link
+
+# Builds the signed APK and puts it on the latest-apk release, which is what
+# https://github.com/Abdelrahman-Moataz/super-geidi/releases/download/latest-apk/supergeidi.apk
+# serves. This exists because the sandbox that develops the game cannot finish a
+# cold release compile inside its two-minute call window; CI has no such limit
+# and can give Gradle the 4 GB heap the shrinker needs.
+#
+# Same keystore secrets as the Play bundle workflow.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: versionName for this APK
+        required: true
+        default: "1.0.29"
+      version_code:
+        description: versionCode for this APK
+        required: true
+        default: "30"
+      attach_to_link:
+        description: Replace supergeidi.apk on the latest-apk release
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  apk:
+    name: Signed APK
+    runs-on: ubuntu-latest
+    steps:
+      # The game lives on the flame branch; main is the old Godot tree. The
+      # workflow file itself sits on the default branch so it can be dispatched
+      # from the Actions tab, but it always builds the game source.
+      - uses: actions/checkout@v4
+        with:
+          ref: flame
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.50.3"
+
+      - name: Restore the release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > android/app/upload-keystore.jks
+          printf 'storeFile=upload-keystore.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+            "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > android/key.properties
+
+      - name: Give Gradle enough heap
+        # A local build leaves its own 384m heap here, which crashes the daemon
+        # in CI. 4 GB also lets R8 run, so the APK is shrunk instead of huge.
+        run: sed -i 's/^org.gradle.jvmargs=.*/org.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m/' android/gradle.properties
+
+      - name: Install packages
+        run: flutter pub get
+
+      - name: Build the APK
+        run: |
+          flutter build apk --release \
+            --build-name "${{ inputs.version_name }}" \
+            --build-number "${{ inputs.version_code }}"
+
+      - name: Show what was built
+        run: |
+          APK=build/app/outputs/flutter-apk/app-release.apk
+          ls -l "$APK"
+          sha256sum "$APK"
+          # apksigner reads the v2/v3 signature that is actually on the APK;
+          # keytool only reads a v1 JAR signature, which a minSdk 24 build
+          # does not carry, so it printed nothing at all.
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | tail -1)
+          "$APKSIGNER" verify --print-certs "$APK" | grep -E "certificate DN|SHA-256 digest" | head -2
+          AAPT2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | tail -1)
+          "$AAPT2" dump badging "$APK" | head -2 || true
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: super-geidi-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+
+      - name: Put it on the download link
+        if: ${{ inputs.attach_to_link }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # The asset NAME has to be supergeidi.apk, because that is the file
+          # the fixed link asks for. `gh release upload file#label` only sets a
+          # label, so the built file is copied to that name first; otherwise the
+          # upload adds a second asset and the link keeps serving the old build.
+          cp build/app/outputs/flutter-apk/app-release.apk supergeidi.apk
+          gh release upload latest-apk supergeidi.apk \
+            --clobber --repo "$GITHUB_REPOSITORY"
