@@ -488,6 +488,17 @@ class _HomePageState extends State<HomePage> {
                         child: geidiButton('نزّل للأندرويد', onTap: dl.openApk),
                       ),
                     ],
+                    Padding(
+                      padding: const EdgeInsets.only(top: 6),
+                      child: Text('Made by LookersHub',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                              fontFamily: _font ? 'Cairo' : null,
+                              fontSize: 12,
+                              letterSpacing: 0.6,
+                              fontWeight: FontWeight.w600,
+                              color: const Color(0x99FFF3D2))),
+                    ),
                   ],
                 ),
               ),
@@ -3741,6 +3752,7 @@ class GeidiGame extends FlameGame {
 
     _drawHills(c);
     _drawDecor(c);
+    _drawMidDecor(c);
 
     // ground segments
     for (final seg in level.ground) {
@@ -4371,6 +4383,86 @@ class GeidiGame extends FlameGame {
     c.drawRect(
         Rect.fromLTWH(x - 6 * sc, base - 18 * sc, 12 * sc, 18 * sc),
         Paint()..color = const Color(0x55493A2A));
+  }
+
+  // The farm itself, in the middle distance: palms, cane, a house, a fence and
+  // haystacks. Painted before the ground so the grass line hides their feet,
+  // and at reduced contrast so nothing competes with the things he can hit -
+  // an obstacle has to stay the most legible thing on the screen.
+  void _drawMidDecor(Canvas c) {
+    final end = level.endX;
+    // Atmospheric perspective: the middle distance is knocked back with a
+    // tinted layer rather than drawn at full contrast, so the farm reads as
+    // depth and never as something he can stand on.
+    final tint = level.land == 4 ? const Color(0xFFE6D3AE) : const Color(0xFFC3CFC0);
+    c.saveLayer(
+        null,
+        Paint()
+          ..color = const Color(0xB0FFFFFF)
+          ..colorFilter = ColorFilter.mode(tint, BlendMode.modulate));
+    var i = 0;
+    for (double x = 180; x < end - 60; x += 230, i++) {
+      if (x < _viewX - 320 || x > _viewX + _viewW + 320) continue;
+      if (_decorBlocked(x)) continue;
+      switch (level.land) {
+        case 1: // الترعة: cane on the banks, a palm or a fence between
+          if (i % 3 == 0) {
+            _canePatch(c, x - 46, x + 46);
+          } else if (i % 3 == 1) {
+            _palm(c, x, 132 + (i % 4) * 18, 0.85);
+          } else {
+            _fence(c, x - 60, x + 60);
+          }
+          break;
+        case 2: // الجرن: the yard - a house, a fence, hay, a palm
+          if (i % 4 == 0) {
+            _house(c, x);
+          } else if (i % 4 == 1) {
+            _fence(c, x - 70, x + 70);
+          } else if (i % 4 == 2) {
+            _haystack(c, x);
+          } else {
+            _palm(c, x, 128, 0.8);
+          }
+          break;
+        case 3: // النخل: palms, but kept shorter than the ones that drop dates
+          if (i % 4 == 3) {
+            _canePatch(c, x - 40, x + 40);
+          } else {
+            _palm(c, x, 108 + (i % 4) * 14, 0.68);
+          }
+          break;
+        case 4: // الصحراوي: almost bare - a fence, and nothing else
+          if (i % 2 == 0) _fence(c, x - 54, x + 54);
+          break;
+        default: // الحقل
+          if (i % 4 == 0) {
+            _house(c, x);
+          } else if (i % 4 == 1) {
+            _haystack(c, x);
+          } else if (i % 4 == 2) {
+            _palm(c, x, 150 + (i % 3) * 20, 0.9);
+          } else {
+            _canePatch(c, x - 44, x + 44);
+          }
+      }
+    }
+    c.restore();
+  }
+
+  // Nothing in the middle distance may stand where he has to jump, land or hit
+  // something, or it reads as a thing he can touch.
+  bool _decorBlocked(double x) {
+    for (final ob in level.obstacles) {
+      if ((x - ob[0]).abs() < 120) return true;
+    }
+    for (final w in level.water) {
+      if (x > w[0] - 50 && x < w[1] + 50) return true;
+    }
+    for (final cr in level.crates) {
+      if ((x - cr.dx).abs() < 70) return true;
+    }
+    return false;
   }
 
   void _palm(Canvas c, double x, double h, double sc) {
