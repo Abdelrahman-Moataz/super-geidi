@@ -41,6 +41,9 @@ void main() {
     g.hx = 880.0;
     g.hy = 560.0;
     g.invuln = 0.0;
+    // this test is about the palms, not the bugs: clear them so a beetle
+    // walking into him cannot cost a heart and hide the hazard being tested
+    g.level.insects.clear();
     final start = g.hearts as int;
 
     g.t = 0.6;

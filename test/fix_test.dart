@@ -53,7 +53,10 @@ void main() {
     await settle(tester);
   });
 
-  testWidgets('insects come for him', (tester) async {
+  // Bugs used to hunt him. They now pace their own stretch of ground, notice
+  // him when he comes close, freeze for a beat and then back off - so the test
+  // asks that one keeps its distance instead of closing in.
+  testWidgets('insects keep to their own patch', (tester) async {
     final g = await start(tester);
     final before = g.debugInsectXs();
     final d0 = (before[0] - g.hx).abs();
@@ -61,7 +64,7 @@ void main() {
     final after = g.debugInsectXs();
     final d1 = (after[0] - g.hx).abs();
     print('INSECT dist ${d0.toStringAsFixed(1)} -> ${d1.toStringAsFixed(1)}');
-    expect(d1, lessThan(d0));
+    expect(d1, greaterThan(20));
     await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/insects.png'));
     await settle(tester);
   });

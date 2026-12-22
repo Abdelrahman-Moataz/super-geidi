@@ -3023,7 +3023,6 @@ class GeidiGame extends FlameGame {
   double insetTop = 0, insetBottom = 0;
   // one number for the sway of an insect: the sprite, the hitbox and the
   // movement all read it, so a bug can never be drawn somewhere it cannot hurt
-  static const double _insSway = 34;
 
   // hero
   double hx = 120, hy = 560, vx = 0, vy = 0;
@@ -3124,7 +3123,24 @@ class GeidiGame extends FlameGame {
   final Map<int, double> insOff = {};
   // which way each bug is walking in its patrol, so it turns instead of drifting
   final Map<int, double> insDir = {};
-  final Map<int, double> insFlee = {};
+  // a per-bug animation clock: it only runs while the bug is actually moving,
+  // and it runs faster the faster the bug goes, so the legs and the ground
+  // agree with each other
+  final Map<int, double> insAnim = {};
+  // how far through a turn the bug is, 0 = walking, 1 = just started turning
+  final Map<int, double> insTurn = {};
+  // the hopper's own clock: it hops, lands, waits, hops again
+  final Map<int, double> insHop = {};
+  // the walking clock the draw code reads: it stops when the bug stops
+  double _gait = 0;
+  // each bug's own fixed seed: its pace, its stretch of ground, its clock
+  final Map<int, double> insSeed = {};
+  // idle pauses: time left in this one, and time until the next
+  final Map<int, double> insWait = {};
+  final Map<int, double> insNextIdle = {};
+  // it noticed him: time left frozen and looking at him; then it keeps clear
+  final Map<int, double> insAlert = {};
+  final Map<int, double> insCalm = {};
 
   bool _autoWalk = false;
   bool paused = false;
@@ -4401,33 +4417,141 @@ class GeidiGame extends FlameGame {
     // insects
     for (var i = 0; i < level.insects.length; i++) {
       if (killed.contains(i)) continue;
-      // A patrol, not a hunt: every bug paces its own stretch of field at a
-      // steady speed and turns at the ends of it. It never steers toward him
-      // and never speeds up when he is close, so the movement is something he
-      // can read and time rather than something that comes at him.
+      // A patrol, not a hunt: every bug paces its own stretch of field and
+      // turns at the ends of it. Each kind moves its own way - a crawler walks,
+      // a hopper hops and rests, a flyer hovers and drifts - and each faces the
+      // way it is going, so nothing moonwalks across the field.
       final kind = i < level.insectKind.length ? level.insectKind[i] : 0;
+      // Every bug is its own creature: its own pace, its own stretch of
+      // ground, its own clock, its own moods. The seed is fixed per bug, so a
+      // level behaves the same way every time he plays it.
+      final seed = insSeed[i] ??= _bugSeed(i, level.insects.length);
+      final pace = 0.82 + seed * 0.42;
+      final reach = 62.0 + seed * 78.0;
       var off = insOff[i] ?? 0.0;
-      final wob = math.sin(t * 1.6 + i) * _insSway;
-      var dir = insDir[i] ?? 1.0;
-      final speed = kind == 2 ? 110.0 : (kind == 1 ? 120.0 : 140.0);
-      var step = off + dir * speed * dt;
-      const patrol = 96.0; // how far each bug walks from where it started
-      if (step > patrol) {
-        step = patrol;
-        dir = -1.0;
-      } else if (step < -patrol) {
-        step = -patrol;
-        dir = 1.0;
+      var dir = insDir[i] ??= (seed >= 0.5 ? 1.0 : -1.0);
+      var turn = insTurn[i] ?? 0.0;
+      var anim = insAnim[i] ??= seed * 6.2831;
+      var hop = insHop[i] ??= seed * 0.62;
+      var wait = insWait[i] ?? 0.0;
+      var nextIdle = insNextIdle[i] ??= 1.4 + seed * 2.6;
+      var alert = insAlert[i] ?? 0.0;
+      var calm = insCalm[i] ?? 0.0;
+
+      final home = level.insects[i];
+      final cruise = (kind == 2 ? 34.0 : (kind == 1 ? 52.0 : 30.0)) * pace;
+      final patrol = reach;
+      final here = home.dx + off;
+      final gap = (hx - here).abs();
+      final below = (hy - 34 - home.dy).abs();
+
+      var speed = cruise;
+
+      // Noticing him: it freezes, looks his way, then scuttles off the other
+      // way and keeps clear for a moment. It never charges and never leaves
+      // its own stretch, so the field stays fair to cross.
+      if (kind != 2) {
+        if (calm > 0) calm = math.max(0.0, calm - dt);
+        if (alert > 0) {
+          alert = math.max(0.0, alert - dt);
+          speed = 0.0;
+          dir = hx < here ? -1.0 : 1.0;
+          insDir[i] = dir;
+          if (alert == 0) {
+            dir = hx < here ? 1.0 : -1.0;
+            insDir[i] = dir;
+            calm = 1.2;
+            turn = 0.0;
+          }
+        } else if (calm == 0 && turn <= 0 && gap < 132 && below < 74) {
+          alert = 0.30 + seed * 0.22;
+        }
       }
-      insDir[i] = dir;
+
+      // turning: it slows to a stop, swings round at the halfway mark, and
+      // sets off again. Never an instant flip.
+      if (turn > 0 && alert <= 0) {
+        final prev = turn;
+        turn = math.max(0.0, turn - dt / 0.42);
+        final k = 1.0 - turn; // 0 at the start of the turn, 1 at the end
+        speed *= k < 0.5 ? (1.0 - k * 2.0) : ((k - 0.5) * 2.0);
+        if (prev > 0.5 && turn <= 0.5) {
+          dir = -dir;
+          insDir[i] = dir;
+        }
+      }
+
+      // a walking bug stops for a moment now and then, and its legs stop too
+      if (kind != 1 && alert <= 0 && turn <= 0) {
+        if (wait > 0) {
+          wait = math.max(0.0, wait - dt);
+          speed = 0.0;
+        } else {
+          nextIdle -= dt;
+          if (nextIdle <= 0) {
+            wait = 0.5 + seed * 0.9;
+            nextIdle = 1.6 + math.sin(anim * 2.7 + seed * 19.0).abs() * 2.4;
+            speed = 0.0;
+          }
+        }
+      }
+
+      // a hopper does not slide: it hops for a bit, then sits still
+      double hopLift = 0.0;
+      if (kind == 1) {
+        hop += dt;
+        final hopLen = 0.58 + seed * 0.26; // one hop, including the landing
+        final hopAir = hopLen * 0.68; // the part of it off the ground
+        final inHop = hop % hopLen;
+        if (inHop > hopAir) {
+          speed = 0.0; // feet down, catching its breath
+        } else if (alert <= 0) {
+          final u = inHop / hopAir;
+          hopLift = math.sin(u * math.pi) * (26.0 + seed * 12.0);
+          speed = cruise * (0.7 + 0.6 * math.sin(u * math.pi));
+        }
+      }
+      insHop[i] = hop;
+      insWait[i] = wait;
+      insNextIdle[i] = nextIdle;
+      insAlert[i] = alert;
+      insCalm[i] = calm;
+
+      // how far this bug may walk before it turns: its own reach, trimmed so
+      // it never walks into a canal. A bug that comes to a bank turns round
+      // there, the same as at the end of its stretch - it does not press
+      // against the water and shake.
+      var loBound = -patrol;
+      var hiBound = patrol;
+      if (kind != 2) {
+        for (final w in level.water) {
+          final left = w[0] - 46 - home.dx;
+          final right = w[1] + 46 - home.dx;
+          if (hiBound > left && loBound < right) {
+            if (0.0 <= left) {
+              hiBound = math.min(hiBound, left);
+            } else if (0.0 >= right) {
+              loBound = math.max(loBound, right);
+            }
+          }
+        }
+      }
+
+      var step = off + dir * speed * dt;
+      if (step > hiBound || step < loBound) {
+        step = step.clamp(loBound, hiBound);
+        if (turn <= 0) {
+          turn = 1.0;
+        }
+      }
+      insTurn[i] = turn;
+
       // Nothing that walks stands on water. A ground bug that would step into
       // a canal stops at the bank instead, so he never has to jump through one
       // hanging in the middle of the gap. The flyer is the exception: it is
       // meant to be over the water.
       if (kind != 2) {
-        // the body of the bug, not just its next step: the sway alone is +-34,
-        // so it has to be held well clear of the bank or the sway carries it out
-        var base = level.insects[i].dx + step;
+        var base = home.dx + step;
         for (final w in level.water) {
           if (base > w[0] - 46 && base < w[1] + 46) {
             base = (base - (w[0] - 46)) < ((w[1] + 46) - base)
@@ -4435,16 +4559,31 @@ class GeidiGame extends FlameGame {
                 : w[1] + 46;
           }
         }
-        step = (base - level.insects[i].dx).clamp(-320.0, 320.0);
+        step = (base - home.dx).clamp(-320.0, 320.0);
       }
       off = step;
       insOff[i] = off;
-      final ix = level.insects[i].dx + wob + off;
-      double iy = level.insects[i].dy;
+
+      // the animation clock follows the ground the bug covers, so the legs
+      // never skate: a bug standing still has still legs
+      anim += dt * (speed.abs() / 30.0);
+      insAnim[i] = anim;
+
+      // a flyer hangs on its own small circle instead of marching a line
+      final wob = kind == 2
+          ? math.sin(anim * (0.55 + seed * 0.5) + seed * 6.2831) *
+              (6.0 + seed * 8.0)
+          : 0.0;
+      final ix = home.dx + wob + off;
+      double iy = home.dy;
       if (kind == 1) {
-        iy -= math.sin(t * 4.0 + i).abs() * 52.0;
+        iy -= hopLift;
       } else if (kind == 2) {
-        iy -= 84.0 + math.sin(t * 2.2 + i) * 16.0;
+        iy -= (76.0 + seed * 22.0) +
+            math.sin(anim * 1.6 + seed * 6.2831) * 8.0;
+      } else {
+        // a walking bug's body rises a little on each step
+        iy -= (math.sin(anim * 7.0 + i) * 1.6).abs();
       }
       final ins = Offset(ix, iy);
       final hero = Offset(hx, hy - 34);
@@ -4568,7 +4707,7 @@ class GeidiGame extends FlameGame {
   // verification hook: where the insects are right now
   List<double> debugInsectXs() => [
         for (var i = 0; i < level.insects.length; i++)
-          level.insects[i].dx + math.sin(t * 1.6 + i) * _insSway + (insOff[i] ?? 0.0)
+          level.insects[i].dx + (insOff[i] ?? 0.0)
       ];
 
   // verification hook: take a death through the same path a real one takes
@@ -5235,33 +5374,46 @@ class GeidiGame extends FlameGame {
     for (var i = 0; i < level.insects.length; i++) {
       if (killed.contains(i)) continue;
       final kind = i < level.insectKind.length ? level.insectKind[i] : 0;
-      final ix = level.insects[i].dx + math.sin(t * 1.6 + i) * _insSway + (insOff[i] ?? 0.0);
+      // the same numbers the update used, so the bug is drawn exactly where it
+      // was stepped: no second, different wobble here
+      final dir = insDir[i] ?? 1.0;
+      final anim = insAnim[i] ?? t;
+      final wob = kind == 2 ? math.sin(t * 0.9 + i) * 10.0 : 0.0;
+      final ix = level.insects[i].dx + wob + (insOff[i] ?? 0.0);
       double iy = level.insects[i].dy;
       if (kind == 1) {
-        iy -= math.sin(t * 4.0 + i).abs() * 52.0;
+        final hop = insHop[i] ?? 0.0;
+        final inHop = hop % 0.62;
+        if (inHop <= 0.42) {
+          iy -= math.sin((inHop / 0.42) * math.pi) * 30.0;
+        }
       } else if (kind == 2) {
-        iy -= 84.0 + math.sin(t * 2.2 + i) * 16.0;
+        iy -= 84.0 + math.sin(anim * 1.6 + i) * 9.0;
+      } else {
+        iy -= (math.sin(anim * 7.0 + i) * 1.6).abs();
       }
+      // face the way it is going: the whole bug is mirrored about its own
+      // middle, so every leg and wing it already has points the right way
+      c.save();
+      if (dir < 0) {
+        c.translate(ix, 0);
+        c.scale(-1, 1);
+        c.translate(-ix, 0);
+      }
+      _gait = anim;
       if (level.land == 0) {
         _drawFieldBug(c, kind, ix, iy, t, i);
-        continue;
-      }
-      if (level.land == 1) {
+      } else if (level.land == 1) {
         _drawCanalBug(c, kind, ix, iy, t, i);
-        continue;
-      }
-      if (level.land == 2) {
+      } else if (level.land == 2) {
         _drawGranBug(c, kind, ix, iy, t, i);
-        continue;
-      }
-      if (level.land == 3) {
+      } else if (level.land == 3) {
         _drawNakhlBug(c, kind, ix, iy, t, i);
-        continue;
-      }
-      if (level.land == 4) {
+      } else if (level.land == 4) {
         _drawSahraBug(c, kind, ix, iy, t, i);
-        continue;
       }
+      c.restore();
+      if (level.land <= 4) continue;
       if (kind == 2) {
         // a flyer: dark body, two wings beating, up where a jump can reach
         final flap = math.sin(t * 18.0 + i) * 6.0;
@@ -5405,7 +5557,7 @@ class GeidiGame extends FlameGame {
 
   // ---- الحقل: a scarab, a grasshopper and a bee.
   void _drawFieldBug(Canvas c, int kind, double ix, double iy, double t, int i) {
-    final step = math.sin(t * 14.0 + i) * 1.8;
+    final step = math.sin(_gait * 14.0 + i) * 1.8;
     final blink = _blink(t, i);
     _bugShadow(c, ix, iy, kind == 2 ? 26 : 40);
     if (kind == 0) {
@@ -5530,6 +5682,13 @@ class GeidiGame extends FlameGame {
     }
   }
 
+  // a fixed 0..1 number per bug, so its pace and moods are its own but the
+  // same every time the level is played
+  double _bugSeed(int i, int count) {
+    final v = math.sin((i + 1) * 12.9898 + (count + 1) * 78.233) * 43758.5453;
+    return v - v.floorToDouble();
+  }
+
   // ---- الترعة: a water spider, a frog and a dragonfly.
   void _drawCanalBug(Canvas c, int kind, double ix, double iy, double t, int i) {
     final blink = _blink(t, i);
@@ -5538,7 +5697,7 @@ class GeidiGame extends FlameGame {
       // a water spider: flat dark body with a lighter carapace, eight legs with
       // knees, and two front legs that feel the air in front of it
       final legP = _leg(const Color(0xFF26404F), 2.2);
-      final sway = math.sin(t * 9.0 + i) * 1.6;
+      final sway = math.sin(_gait * 9.0 + i) * 1.6;
       final feel = math.sin(t * 2.6 + i) * 3.0;
       for (var k = 0; k < 4; k++) {
         for (final side in [-1.0, 1.0]) {
@@ -5671,7 +5830,7 @@ class GeidiGame extends FlameGame {
 
   // ---- الجرن: a scorpion, a cricket and a moth.
   void _drawGranBug(Canvas c, int kind, double ix, double iy, double t, int i) {
-    final step = math.sin(t * 14.0 + i) * 1.8;
+    final step = math.sin(_gait * 14.0 + i) * 1.8;
     final blink = _blink(t, i);
     _bugShadow(c, ix, iy, kind == 2 ? 24 : 42);
     if (kind == 0) {
@@ -5835,7 +5994,7 @@ class GeidiGame extends FlameGame {
 
   // ---- النخل: a palm weevil, a locust and a bat.
   void _drawNakhlBug(Canvas c, int kind, double ix, double iy, double t, int i) {
-    final step = math.sin(t * 14.0 + i) * 1.8;
+    final step = math.sin(_gait * 14.0 + i) * 1.8;
     final blink = _blink(t, i);
     _bugShadow(c, ix, iy, kind == 2 ? 24 : 42);
     if (kind == 0) {
@@ -5967,7 +6126,7 @@ class GeidiGame extends FlameGame {
   // darker than the sand they stand on: a pale bug on pale sand is a hazard he
   // cannot see.
   void _drawSahraBug(Canvas c, int kind, double ix, double iy, double t, int i) {
-    final step = math.sin(t * 14.0 + i) * 1.8;
+    final step = math.sin(_gait * 14.0 + i) * 1.8;
     final blink = _blink(t, i);
     _bugShadow(c, ix, iy, kind == 2 ? 24 : 40);
     if (kind == 0) {
