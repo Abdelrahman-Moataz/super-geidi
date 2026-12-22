@@ -2126,7 +2126,14 @@ void _generatedLayout(Level lv) {
   // the bugs: one more every three levels, spread across the floor. Only on
   // the part of the floor he actually walks, never behind the start.
   final mix = _insectMix(n, lv.land);
-  final bugs = math.min(mix.length, 8);
+  // The retune: he runs further and jumps higher than these levels were built
+  // for, so each one carries a little more than it used to. The count still
+  // climbs with the level number and never jumps backwards.
+  // the canal land has no fires or falling dates, so its only threat is bugs
+  final bonus = (n >= 12 ? 2 : (n >= 5 ? 1 : 0)) + (lv.land == 1 ? 1 : 0);
+  // a one-kind level stays the short one, whatever the retune adds elsewhere
+  final single = mix.toSet().length == 1;
+  final bugs = math.min(mix.length + bonus, single ? 4 : 10);
   final walkable = lv.ground
       .map((g) => [math.max(g[0], 260.0), g[1]])
       .where((g) => g[1] - g[0] > 120)
@@ -2145,7 +2152,7 @@ void _generatedLayout(Level lv) {
   final room = g0[1] - hz0;
   switch (lv.land) {
     case 2: // الجرن: straw fires on the floor
-      final fires = 2 + (n / 4).floor();
+      final fires = 2 + (n / 3).floor();
       for (var i = 0; i < fires; i++) {
         lv.fires.add([
           hz0 + 120 + (room - 400) * (i + 0.5) / fires,
@@ -2155,7 +2162,7 @@ void _generatedLayout(Level lv) {
       }
       break;
     case 3: // النخل: date clusters coming down out of the fronds
-      final drops = 3 + (n / 3).floor();
+      final drops = 3 + (n / 2).floor();
       for (var i = 0; i < drops; i++) {
         lv.drops.add([
           hz0 + 120 + (room - 400) * (i + 0.5) / drops,
@@ -2164,7 +2171,7 @@ void _generatedLayout(Level lv) {
       }
       break;
     case 4: // الصحراوي: soft sand that pulls him under if he stops in it
-      final patches = 2 + (n / 4).floor();
+      final patches = 2 + (n / 3).floor();
       for (var i = 0; i < patches; i++) {
         final sx = hz0 + 160 + (room - 520) * (i + 0.5) / patches;
         lv.sink.add([sx, sx + 110.0 + n * 2.0]);
