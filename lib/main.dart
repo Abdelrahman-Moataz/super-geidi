@@ -150,25 +150,37 @@ class Save {
   // web it also rides in the address as ?restore=...
   static const String _codeAlphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 
+  // Every field is placed with a multiply instead of a shift on purpose: on
+  // the web a shift wider than 31 bits is cut off, which is how a code used to
+  // arrive with its straw and characters but with every land still locked.
+  static const int _p5 = 32;
+  static const int _p20 = 1048576;
+  static const int _p30 = 1073741824;
+  static const int _p34 = 17179869184;
+  static const int _p37 = 137438953472;
+  static const int _p40 = 1099511627776;
+  static const int _p43 = 8796093022208;
+  static const int _p46 = 70368744177664;
+  static const int _p49 = 562949953421312;
+
   static String code() {
-    var v = 0;
-    v |= straw & 0xFFFFF; // 20 bits of straw, up to 1,048,575
-    v |= (ownedMask & 0x3FF) << 20; // 10 characters
-    v |= (charIndex & 0xF) << 30; // which one is picked
-    v |= (doneMask & 7) << 34;
-    v |= (done2Mask & 7) << 37;
-    v |= (done3Mask & 7) << 40;
-    v |= (done4Mask & 7) << 43;
-    v |= (done5Mask & 7) << 46;
-    v |= (musicOn ? 1 : 0) << 49;
+    var v = straw & 0xFFFFF; // 20 bits of straw, up to 1,048,575
+    v += (ownedMask & 0x3FF) * _p20; // 10 characters
+    v += (charIndex & 0xF) * _p30; // which one is picked
+    v += (doneMask & 7) * _p34;
+    v += (done2Mask & 7) * _p37;
+    v += (done3Mask & 7) * _p40;
+    v += (done4Mask & 7) * _p43;
+    v += (done5Mask & 7) * _p46;
+    v += (musicOn ? 1 : 0) * _p49;
     final out = <String>[];
     var x = v;
     var sum = 0;
     for (var i = 0; i < 10; i++) {
-      final d = x & 31;
+      final d = x % _p5;
       sum += d;
       out.add(_codeAlphabet[d]);
-      x >>= 5;
+      x = x ~/ _p5;
     }
     out.add(_codeAlphabet[sum & 31]);
     final t = out.join();
@@ -184,22 +196,24 @@ class Save {
     if (t.length != 11) return false;
     var v = 0;
     var sum = 0;
+    var place = 1;
     for (var i = 0; i < 10; i++) {
       final d = _codeAlphabet.indexOf(t[i]);
       if (d < 0) return false;
       sum += d;
-      v |= d << (5 * i);
+      v += d * place;
+      place *= _p5;
     }
     if (_codeAlphabet[sum & 31] != t[10]) return false;
-    straw = v & 0xFFFFF;
-    ownedMask = ((v >> 20) & 0x3FF) | 1;
-    charIndex = (v >> 30) & 0xF;
-    doneMask = (v >> 34) & 7;
-    done2Mask = (v >> 37) & 7;
-    done3Mask = (v >> 40) & 7;
-    done4Mask = (v >> 43) & 7;
-    done5Mask = (v >> 46) & 7;
-    musicOn = ((v >> 49) & 1) == 1;
+    straw = v % _p20;
+    ownedMask = ((v ~/ _p20) % 1024) | 1;
+    charIndex = (v ~/ _p30) % 16;
+    doneMask = (v ~/ _p34) % 8;
+    done2Mask = (v ~/ _p37) % 8;
+    done3Mask = (v ~/ _p40) % 8;
+    done4Mask = (v ~/ _p43) % 8;
+    done5Mask = (v ~/ _p46) % 8;
+    musicOn = (v ~/ _p49) % 2 == 1;
     if (charIndex < 0 || charIndex >= cast.length || !_owns(charIndex)) {
       charIndex = 0;
     }
