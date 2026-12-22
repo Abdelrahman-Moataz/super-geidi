@@ -306,20 +306,10 @@ class GeidiApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
         debugShowCheckedModeBanner: false,
         title: 'سوبر جعيدي',
-        // Landscape is the game. A phone held upright gets a plain screen that
-        // says so, drawn over the app rather than in place of it, so the page
-        // underneath keeps its state and the moment he turns the phone the game
-        // is back where he left it - no reload, no tap, nothing lost.
-        builder: (context, child) {
-          final size = MediaQuery.of(context).size;
-          final portrait = size.height > size.width;
-          return Stack(
-            children: [
-              if (child != null) Positioned.fill(child: child),
-              if (portrait) const Positioned.fill(child: RotateGate()),
-            ],
-          );
-        },
+        // He plays the way he holds the phone. There is no "turn the phone"
+        // screen: the game measures the shape it is given and frames itself for
+        // it, upright or sideways, so a phone in one hand still plays.
+        builder: (context, child) => child ?? const SizedBox.shrink(),
         home: (Uri.base.queryParameters['dir'] ?? '') != ''
             ? DirPage(dir: int.tryParse(Uri.base.queryParameters['dir'] ?? '0') ?? 0)
             : (Uri.base.queryParameters['cmp'] ?? '0') == '1'
@@ -702,19 +692,10 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
   // hearts, and only the paused flag changes
   @override
   void didChangeMetrics() {
-    final size = MediaQuery.of(context).size;
-    final portrait = size.height > size.width;
-    if (portrait == _portrait) return;
-    _portrait = portrait;
-    if (portrait) {
-      game.paused = true;
-      game.stopAllAudio();
-      game.pauseMusic();
-      Save.flush();
-    } else if (!_selectOpen && !_shopOpen && !_pauseOpen) {
-      game.paused = false;
-      game.resumeMusic();
-    }
+    // turning the phone is a reshape, not a teardown: the level keeps running
+    // and the game reframes itself for the new shape
+    _portrait = MediaQuery.of(context).size.height >
+        MediaQuery.of(context).size.width;
     if (mounted) setState(() {});
   }
 
@@ -726,8 +707,7 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
         _shopOpen ||
         _pauseOpen ||
         _endingOpen ||
-        _saveOpen ||
-        _portrait;
+        _saveOpen;
       if (!game.paused) game.resumeMusic();
       return;
     }
@@ -827,8 +807,7 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
         _shopOpen ||
         _pauseOpen ||
         _endingOpen ||
-        _saveOpen ||
-        _portrait;
+        _saveOpen;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -1368,6 +1347,7 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
                   Wrap(
                     spacing: 10,
                     runSpacing: 10,
+                    alignment: WrapAlignment.center,
                     children: [
                       for (var i = 0; i < fieldLevelCount; i++)
                         _levelCard('${i + 1}', i < Save.openCountFor(_selectLand),
@@ -1389,6 +1369,7 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
                   Wrap(
                     spacing: 10,
                     runSpacing: 10,
+                    alignment: WrapAlignment.center,
                     children: [
                       _landCard(landNames[0],
                           open: true,
