@@ -1,12 +1,12 @@
 {
-    "name": "supergeidi_flame",
-    "short_name": "supergeidi_flame",
+    "name": "سوبر جعيدي",
+    "short_name": "سوبر جعيدي",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#0175C2",
-    "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
-    "orientation": "portrait-primary",
+    "background_color": "#3D85EB",
+    "theme_color": "#3D85EB",
+    "description": "سوبر جعيدي — لعبة منصات مصرية بطابع صعيدي: مية مرحلة في خمس أراضي، اجمع القش، اقفز على الحشرات، وخلّص الأرض. Egyptian farm platformer by LookersHub.",
+    "orientation": "landscape",
     "prefer_related_applications": false,
     "icons": [
         {
