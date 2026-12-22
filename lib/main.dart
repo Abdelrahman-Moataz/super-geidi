@@ -2420,6 +2420,19 @@ Level buildLevel(int index, [int land = 0]) {
     lv.bossMin = lv.flagX - 520.0;
     lv.bossMax = lv.flagX - 120.0;
   }
+
+  // A block must not hang just above an obstacle: a jump started beside a
+  // straw pile would hit the block and he could neither clear the pile nor the
+  // block. One cleanup pass here, after every layout has had its say.
+  for (var i = lv.blocks.length - 1; i >= 0; i--) {
+    final b = lv.blocks[i];
+    final overObstacle =
+        lv.obstacles.any((o) => (b.dx - o[0]).abs() < o[1] / 2 + 52);
+    if (overObstacle) {
+      lv.blocks.removeAt(i);
+      lv.blockKind.removeAt(i);
+    }
+  }
   return lv;
 }
 
@@ -3028,6 +3041,18 @@ const List<CharSpec> cast = [
       hair: Color(0xFFB9B0A2), ab: 'بداية قوية', startPower: 1),
 ];
 
+// A beetle's shell, left behind when he stomps one. Standing still it can be
+// kicked; moving, it bowls over every bug in its way and hurts him if he walks
+// into it. Mario's rule, in our field.
+class _Shell {
+  double x, y;
+  double vx = 0;
+  double spin = 0;
+  double age = 0;
+  bool dead = false;
+  _Shell(this.x, this.y);
+}
+
 // A thrown fireball: it flies level, and whatever it touches is done.
 class _Shot {
   double x, y, vx;
@@ -3149,6 +3174,7 @@ class GeidiGame extends FlameGame {
   final Map<int, double> crateHit = {};
   final List<_Pickup> pickups = [];
   final List<_Shot> shots = [];
+  final List<_Shell> shells = [];
   int powerKind = -1;
   double powerT = 0;
   // what the last power-up does, said in his words for a moment after he takes it
@@ -4218,7 +4244,8 @@ class GeidiGame extends FlameGame {
         onGround = true;
       } else if (within && hy > top + 2) {
         hx = vx >= 0 ? ox - ow / 2 - 15 : ox + ow / 2 + 15;
-        vx = 0;
+        // his speed is kept: he is stopped by the pile, not emptied of the run
+        // that will carry him over it once he is above the top
       }
     }
     if (wadeT > 0) vx *= 0.4; // climbing out of the canal: slow, and that is the cost
@@ -4317,7 +4344,6 @@ class GeidiGame extends FlameGame {
       // and he cannot walk through the side of one
       if (hy - 78 < bottom - 4 && hy > top + 6) {
         hx = hx < b.dx ? left - 15 : right + 15;
-        vx = 0;
       }
     }
 
@@ -4479,6 +4505,50 @@ class GeidiGame extends FlameGame {
         crateHit[k] = v;
       }
     }
+
+    // shells: still ones can be kicked, moving ones clear the field
+    for (final sh in shells) {
+      sh.age += dt;
+      if (sh.vx.abs() < 1) {
+        // he kicks it by walking into it or swinging at it
+        final near = (hx - sh.x).abs() < 34 && (hy - sh.y).abs() < 72;
+        if (near && (swing > 0.05 || vx.abs() > 70)) {
+          sh.vx = (sh.x >= hx ? 1.0 : -1.0) * 620.0;
+          _play('hoe', 0.6);
+        }
+      } else {
+        sh.x += sh.vx * dt;
+        sh.spin += dt * 14;
+        // it bounces off a canal instead of sinking
+        for (final w in level.water) {
+          if (sh.x > w[0] - 18 && sh.x < w[1] + 18) {
+            sh.x = sh.vx > 0 ? w[0] - 18 : w[1] + 18;
+            sh.vx = -sh.vx;
+            _play('hoe', 0.3);
+          }
+        }
+        // and it bowls over every bug it meets
+        for (var i = 0; i < level.insects.length; i++) {
+          if (killed.contains(i)) continue;
+          final bx = level.insects[i].dx + (insOff[i] ?? 0.0);
+          if ((sh.x - bx).abs() < 40) {
+            killed.add(i);
+            insSquash[i] = 0.30;
+            _play('stomp');
+          }
+        }
+        // walking into a moving shell hurts him
+        if (invuln <= 0 &&
+            (hx - sh.x).abs() < 30 &&
+            (hy - sh.y).abs() < 66) {
+          _hurt();
+        }
+      }
+      if (sh.age > 7 || sh.x < camX - 400 || sh.x > camX + designW + 600) {
+        sh.dead = true;
+      }
+    }
+    shells.removeWhere((sh) => sh.dead);
 
     // thrown fireballs
     for (final sh in shots) {
@@ -4786,6 +4856,8 @@ class GeidiGame extends FlameGame {
         if (fromAbove) {
           killed.add(i);
           insSquash[i] = 0.30;
+          // a beetle leaves its shell behind; a hopper does not
+          if (kind == 0) shells.add(_Shell(ix, home.dy));
           vy = -420;
           onGround = false;
           hitStop = 0.07;
@@ -4871,7 +4943,6 @@ class GeidiGame extends FlameGame {
 
   void _hurt() {
     if (invuln > 0 || dead) return;
-    hearts = 1;
     if (big) {
       // Mario's rule: the first hit only takes the size off him
       big = false;
@@ -4893,6 +4964,7 @@ class GeidiGame extends FlameGame {
     // a life, the way Mario counts them: he comes back at the checkpoint if he
     // has one left, and only the last one ends the run
     lives--;
+    hearts = lives; // the old health counter follows the lives, never stale
     dead = true;
     vx = 0;
     vy = 0;
@@ -5012,6 +5084,7 @@ class GeidiGame extends FlameGame {
     hy = groundY;
     lastSafeX = hx;
     checkpointX = hx;
+    hearts = lives;
     vx = 0;
     vy = 0;
     hearts = me.hearts;
@@ -5021,6 +5094,7 @@ class GeidiGame extends FlameGame {
     crateHit.clear();
     pickups.clear();
     shots.clear();
+    shells.clear();
     plankAge.clear();
     plankGone.clear();
     powerKind = me.startPower;
@@ -5477,6 +5551,37 @@ class GeidiGame extends FlameGame {
                 ..color = const Color(0xFFFFE7A8).withValues(alpha: (sh * 1.6).clamp(0.0, 1.0)));
         }
       }
+    }
+
+    // shells
+    for (final sh in shells) {
+      if (sh.x < camX - 80 || sh.x > camX + designW + 80) continue;
+      final moving = sh.vx.abs() > 1;
+      c.save();
+      c.translate(sh.x, sh.y + 4);
+      if (moving) c.rotate(sh.spin);
+      // the dome
+      final dome = Path()
+        ..moveTo(-24, 10)
+        ..quadraticBezierTo(-24, -18, 0, -18)
+        ..quadraticBezierTo(24, -18, 24, 10)
+        ..close();
+      c.drawPath(dome, Paint()..color = const Color(0xFF6B6A2E));
+      c.drawPath(
+          dome,
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3
+            ..color = const Color(0xFF3F3D18));
+      // the rim and the seam
+      c.drawOval(
+          Rect.fromCenter(center: const Offset(0, 10), width: 48, height: 13),
+          Paint()..color = const Color(0xFF454418));
+      c.drawLine(const Offset(-2, -17), const Offset(-2, 10),
+          Paint()
+            ..color = const Color(0xFF454418)
+            ..strokeWidth = 2);
+      c.restore();
     }
 
     // thrown fireballs

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flame/game.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supergeidi_flame/main.dart';
@@ -31,6 +33,9 @@ void main() {
             continue;
           }
           g.hx = startX;
+          // the camera has to be where a player's would be, or the frame clamp
+          // drags him back to the left edge on the first frame
+          g.camX = math.max(0.0, startX - 500.0);
           // this test is about the obstacle, not the bugs: clear them so a hit
           // and its knock-back cannot be mistaken for a blocked path
           for (var b = 0; b < g.level.insects.length; b++) {
