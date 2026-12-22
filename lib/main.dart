@@ -358,7 +358,8 @@ class _RotateGateState extends State<RotateGate> {
   void initState() {
     super.initState();
     final loader = FontLoader('Cairo')
-      ..addFont(rootBundle.load('assets/fonts/Cairo.ttf'));
+      ..addFont(rootBundle.load('assets/fonts/Cairo-Regular.ttf'))
+      ..addFont(rootBundle.load('assets/fonts/Cairo-Bold.ttf'));
     loader.load().then((_) {
       if (mounted) setState(() {});
     }).catchError((_) {});
@@ -493,7 +494,8 @@ class _HomePageState extends State<HomePage> {
   Future<void> _loadFont() async {
     if (!GeidiApp.loadFonts) return;
     final loader = FontLoader('Cairo')
-      ..addFont(rootBundle.load('assets/fonts/Cairo.ttf'));
+      ..addFont(rootBundle.load('assets/fonts/Cairo-Regular.ttf'))
+      ..addFont(rootBundle.load('assets/fonts/Cairo-Bold.ttf'));
     await loader.load();
     if (mounted) setState(() => _font = true);
   }
@@ -782,11 +784,13 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
   Future<void> _loadFont() async {
     if (!GeidiApp.loadFonts) return;
     final loader = FontLoader('Cairo')
-      ..addFont(rootBundle.load('assets/fonts/Cairo.ttf'));
+      ..addFont(rootBundle.load('assets/fonts/Cairo-Regular.ttf'))
+      ..addFont(rootBundle.load('assets/fonts/Cairo-Bold.ttf'));
     await loader.load();
   }
 
   void _down(PointerDownEvent e) {
+    game.wakeAudio();
     _pointers[e.pointer] = e.localPosition;
     game.onPointer(_pointers, true);
   }
@@ -799,6 +803,7 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
   }
 
   void _up(PointerEvent e) {
+    game.wakeAudio();
     _pointers.remove(e.pointer);
     game.onPointer(_pointers, false);
   }
@@ -3217,11 +3222,25 @@ class GeidiGame extends FlameGame {
     charIndex = Save.charIndex;
     hearts = me.hearts;
     onReady?.call();
-    if (!audioEnabled) return;
+  }
+
+  /// Nothing audio is touched until he actually touches the game. Opening the
+  /// page should cost the engine and the game code and nothing else: the music
+  /// and the sounds are fetched on the first tap, which is the first moment
+  /// they can be heard anyway.
+  void wakeAudio() {
+    if (!audioEnabled || _audioReady) return;
     for (final n in ['jump', 'hoe', 'straw', 'stomp', 'hurt', 'win']) {
       _sfx[n] = AudioPlayer()..setReleaseMode(ReleaseMode.stop);
     }
-    for (final n in ['voice_jump', 'voice_attack', 'voice_straw', 'voice_stomp', 'voice_win', 'voice_milestone']) {
+    for (final n in [
+      'voice_jump',
+      'voice_attack',
+      'voice_straw',
+      'voice_stomp',
+      'voice_win',
+      'voice_milestone'
+    ]) {
       _sfx[n] = AudioPlayer()..setReleaseMode(ReleaseMode.stop);
     }
     _audioReady = true;
@@ -8152,7 +8171,8 @@ class _RosterPageState extends State<RosterPage> {
   Future<void> _loadFont() async {
     if (!GeidiApp.loadFonts) return;
     final loader = FontLoader('Cairo')
-      ..addFont(rootBundle.load('assets/fonts/Cairo.ttf'));
+      ..addFont(rootBundle.load('assets/fonts/Cairo-Regular.ttf'))
+      ..addFont(rootBundle.load('assets/fonts/Cairo-Bold.ttf'));
     await loader.load();
     if (mounted) setState(() => _font = true);
   }
@@ -8726,7 +8746,8 @@ class _ComparePageState extends State<ComparePage>
   Future<void> _loadFont() async {
     if (!GeidiApp.loadFonts) return;
     final loader = FontLoader('Cairo')
-      ..addFont(rootBundle.load('assets/fonts/Cairo.ttf'));
+      ..addFont(rootBundle.load('assets/fonts/Cairo-Regular.ttf'))
+      ..addFont(rootBundle.load('assets/fonts/Cairo-Bold.ttf'));
     await loader.load();
     if (mounted) setState(() => _font = true);
   }
@@ -8836,7 +8857,8 @@ class _DirPageState extends State<DirPage> with SingleTickerProviderStateMixin {
   Future<void> _loadFont() async {
     if (!GeidiApp.loadFonts) return;
     final loader = FontLoader('Cairo')
-      ..addFont(rootBundle.load('assets/fonts/Cairo.ttf'));
+      ..addFont(rootBundle.load('assets/fonts/Cairo-Regular.ttf'))
+      ..addFont(rootBundle.load('assets/fonts/Cairo-Bold.ttf'));
     await loader.load();
     if (mounted) setState(() => _font = true);
   }
