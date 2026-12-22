@@ -519,11 +519,13 @@ class GamePage extends StatefulWidget {
   final int startLevelIndex;
   final int startLand;
   final bool startSelect;
+  final bool startEnding;
   const GamePage(
       {super.key,
       this.fromHome = false,
       this.startShop = false,
       this.startSelect = false,
+      this.startEnding = false,
       this.startLevelIndex = 0,
       this.startLand = 0});
   @override
@@ -545,6 +547,14 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
     _selectOpen = q['sel'] == '1' || widget.startSelect;
     _selectLand = widget.startLand;
     _shopOpen = q['shop'] == '1' || widget.startShop;
+    _endingOpen = q['end'] == '1' || widget.startEnding;
+    // the game tells the page when the last level of the last land is done
+    game.onEnded = () {
+      if (!mounted) return;
+      game.paused = true;
+      game.stopMusic();
+      setState(() => _endingOpen = true);
+    };
     _loadFont();
   }
 
@@ -574,7 +584,8 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
-      game.paused = _selectOpen || _shopOpen || _pauseOpen || _portrait;
+      game.paused =
+        _selectOpen || _shopOpen || _pauseOpen || _endingOpen || _portrait;
       if (!game.paused) game.resumeMusic();
       return;
     }
@@ -656,6 +667,7 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
   int _selectLand = 0;
   bool _shopOpen = false;
   bool _pauseOpen = false;
+  bool _endingOpen = false;
 
   @override
   Widget build(BuildContext context) {
@@ -667,7 +679,8 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
     game.insetTop = pad.top;
     game.insetBottom = pad.bottom;
     _portrait = mq.height > mq.width;
-    game.paused = _selectOpen || _shopOpen || _pauseOpen || _portrait;
+    game.paused =
+        _selectOpen || _shopOpen || _pauseOpen || _endingOpen || _portrait;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -692,6 +705,7 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
             if (_selectOpen) _levelSelect(),
             if (_shopOpen) _shop(),
             if (_pauseOpen) _pause(),
+            if (_endingOpen) _ending(),
           ],
         ),
       ),
@@ -735,6 +749,33 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
             ],
           ),
         ),
+      );
+
+  // The end of the story. Reached by clearing the last level of the last land,
+  // or directly with ?end=1 so it can be looked at without playing the whole
+  // game first.
+  Widget _ending() => _EndingScene(
+        onRestart: () {
+          game.ended = false;
+          game.land = 0;
+          game.levelIndex = 0;
+          game.startLevel(0);
+          game.resumeMusic();
+          setState(() => _endingOpen = false);
+        },
+        onSelect: () {
+          game.ended = false;
+          setState(() {
+            _endingOpen = false;
+            _selectOpen = true;
+            _selectLand = 0;
+          });
+        },
+        onHome: () {
+          game.stopAllAudio();
+          game.stopMusic();
+          if (Navigator.of(context).canPop()) Navigator.of(context).pop();
+        },
       );
 
   Widget _pause() => Positioned.fill(
@@ -2472,6 +2513,11 @@ class GeidiGame extends FlameGame {
   late Level level;
   int levelIndex = 0;
   int land = 0; // 0 الحقل, 1 الترعة
+  // The last level of the last land ends the story. It does not loop back
+  // into the same land the way every other level does.
+  bool ended = false;
+  void Function()? onEnded;
+  bool get isFinalLevel => land == 4 && levelIndex == 2;
   double t = 0;
   // how much of the screen the phone keeps for itself: the notch at the top and
   // the gesture bar at the bottom. The tray and the HUD keep clear of both.
@@ -3059,7 +3105,16 @@ class GeidiGame extends FlameGame {
     }
     if (finished) {
       bannerT += dt;
-      if (bannerT > 1.6) nextLevel();
+      if (bannerT > 1.6) {
+        if (isFinalLevel) {
+          if (!ended) {
+            ended = true;
+            onEnded?.call();
+          }
+        } else {
+          nextLevel();
+        }
+      }
       return;
     }
     if (dead) {
@@ -5219,7 +5274,11 @@ class CharThumb extends CustomPainter {
   final CharSpec spec;
   @override
   void paint(Canvas c, Size s) {
-    final k = math.min(s.width / 92, s.height / 106);
+    // 132 units of height, not 106: the tallest headpiece in the cast (ست
+    // فاطمة's dome) reaches above the head, and at 106 it was drawn up into the
+    // card's name. Every character is fitted into the same box so the sheet
+    // reads as one row of people rather than a row of different sizes.
+    final k = math.min(s.width / 96, s.height / 132);
     c.drawOval(
         Rect.fromCenter(
             center: Offset(s.width / 2, s.height - 5),
@@ -5297,10 +5356,12 @@ class _RosterPageState extends State<RosterPage> {
                   height: 1.4,
                   color: const Color(0xFF6B5B44))),
           Expanded(
-            child: LayoutBuilder(
-              builder: (ctx, box) => CustomPaint(
-                  size: Size(box.maxWidth, box.maxHeight),
-                  painter: CharThumb(spec: s)),
+            child: ClipRect(
+              child: LayoutBuilder(
+                builder: (ctx, box) => CustomPaint(
+                    size: Size(box.maxWidth, box.maxHeight),
+                    painter: CharThumb(spec: s)),
+              ),
             ),
           ),
           Container(
@@ -7424,4 +7485,252 @@ void _water(Canvas c, CharSpec me, double t, bool moving, double phase, double b
   c.drawCircle(Offset(15, -104 + b), 4.4, Paint()..color = sashC);
   ink(Path()..addOval(Rect.fromCenter(center: Offset(15, -104 + b), width: 8.8, height: 8.8)),
       w: 1.8, seed: 19);
+}
+
+// --------------------------------------------------------------- the ending
+// The end of the story: the sun going down over the last of the desert, جعيدي
+// walking off toward it, and what the run added up to. Drawn like the rest of
+// the game, so it is sharp at any size and costs nothing to load.
+class _EndingScene extends StatefulWidget {
+  const _EndingScene(
+      {required this.onRestart, required this.onSelect, required this.onHome});
+  final VoidCallback onRestart;
+  final VoidCallback onSelect;
+  final VoidCallback onHome;
+  @override
+  State<_EndingScene> createState() => _EndingSceneState();
+}
+
+class _EndingSceneState extends State<_EndingScene>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _c =
+      AnimationController(vsync: this, duration: const Duration(seconds: 9))
+        ..repeat();
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  Widget _stat(String label, String value) => Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(value,
+              style: const TextStyle(
+                  fontFamily: 'Cairo',
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800,
+                  color: Color(0xFFFFF3D2))),
+          Text(label,
+              style: const TextStyle(
+                  fontFamily: 'Cairo',
+                  fontSize: 12,
+                  color: Color(0xCCFFE7A8))),
+        ],
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final lands = [
+      Save.doneMask,
+      Save.done2Mask,
+      Save.done3Mask,
+      Save.done4Mask,
+      Save.done5Mask
+    ].where((m) => m & 7 == 7).length;
+    var owned = 0;
+    for (var i = 0; i < cast.length; i++) {
+      if (Save.ownedMask & (1 << i) != 0) owned++;
+    }
+    return Positioned.fill(
+      child: Directionality(
+        textDirection: TextDirection.rtl,
+        child: AnimatedBuilder(
+          animation: _c,
+          builder: (ctx, _) => Stack(
+            children: [
+              Positioned.fill(
+                  child: CustomPaint(painter: _EndingPainter(t: _c.value))),
+              Positioned.fill(
+                child: SafeArea(
+                  child: Column(
+                    children: [
+                      const SizedBox(height: 8),
+                      const Text('خلصت الحكاية',
+                          style: TextStyle(
+                              fontFamily: 'Cairo',
+                              fontSize: 34,
+                              height: 1.35,
+                              fontWeight: FontWeight.w900,
+                              color: Color(0xFFFFF3D2),
+                              shadows: [
+                                Shadow(
+                                    color: Color(0xAA2A1A0C),
+                                    offset: Offset(0, 3),
+                                    blurRadius: 10),
+                              ])),
+                      const Text('جعيدي وصل لآخر الحد',
+                          style: TextStyle(
+                              fontFamily: 'Cairo',
+                              fontSize: 16,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFFFFE7A8),
+                              shadows: [
+                                Shadow(
+                                    color: Color(0xAA2A1A0C),
+                                    offset: Offset(0, 2),
+                                    blurRadius: 6),
+                              ])),
+                      const Spacer(),
+                      Container(
+                        margin: const EdgeInsets.symmetric(horizontal: 24),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 20, vertical: 10),
+                        decoration: BoxDecoration(
+                          color: const Color(0xB3120E0A),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: const Color(0x44FFE7A8)),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            _stat('قش', '${Save.straw}'),
+                            const SizedBox(width: 26),
+                            _stat('أراضي', '$lands'),
+                            const SizedBox(width: 26),
+                            _stat('شخصيات', '$owned'),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 24),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: geidiButton('العب من الأول',
+                                  primary: true, onTap: widget.onRestart),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: geidiButton('المراحل', onTap: widget.onSelect),
+                            ),
+                            const SizedBox(width: 10),
+                            SizedBox(
+                                width: 92,
+                                child: geidiButton('الرئيسية',
+                                    onTap: widget.onHome)),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EndingPainter extends CustomPainter {
+  _EndingPainter({required this.t});
+  final double t;
+
+  @override
+  void paint(Canvas c, Size size) {
+    final w = size.width, h = size.height;
+    final horizon = h * 0.70;
+    // the sun going down: the sky runs from dusk violet to a low amber
+    c.drawRect(
+        Offset.zero & size,
+        Paint()
+          ..shader = ui.Gradient.linear(
+              Offset(0, 0), Offset(0, horizon), const [
+            Color(0xFF2A2238),
+            Color(0xFF7E4436),
+            Color(0xFFE7A45E),
+          ], const [
+            0.0,
+            0.55,
+            1.0,
+          ]));
+    final sun = Offset(w * 0.74, horizon - h * 0.03);
+    c.drawCircle(sun, h * 0.17, Paint()..color = const Color(0x22FFD08A));
+    c.drawCircle(sun, h * 0.115, Paint()..color = const Color(0xFFFFD98F));
+
+    // the far dune line, then the near one, then the sand he walks on
+    final far = Path()
+      ..moveTo(0, horizon)
+      ..quadraticBezierTo(w * 0.26, horizon - h * 0.13, w * 0.56, horizon)
+      ..quadraticBezierTo(w * 0.82, horizon - h * 0.07, w, horizon - h * 0.02)
+      ..lineTo(w, horizon + 4)
+      ..lineTo(0, horizon + 4)
+      ..close();
+    c.drawPath(far, Paint()..color = const Color(0xFF9A5E36));
+    final near = Path()
+      ..moveTo(0, horizon)
+      ..quadraticBezierTo(w * 0.32, horizon - h * 0.05, w * 0.62, horizon)
+      ..quadraticBezierTo(w * 0.86, horizon + h * 0.02, w, horizon)
+      ..lineTo(w, horizon + 6)
+      ..lineTo(0, horizon + 6)
+      ..close();
+    c.drawPath(near, Paint()..color = const Color(0xFF6E4126));
+    c.drawRect(Rect.fromLTWH(0, horizon, w, h - horizon),
+        Paint()..color = const Color(0xFF7A4B2A));
+
+    // three palms in silhouette, the way they look against a sunset
+    void palm(double x, double height, double sc) {
+      final base = Offset(x, horizon + 2);
+      final top = Offset(x + 10 * sc, base.dy - height);
+      c.drawPath(
+          Path()
+            ..moveTo(base.dx - 5 * sc, base.dy)
+            ..quadraticBezierTo(base.dx + 2 * sc, base.dy - height * 0.55,
+                top.dx - 4 * sc, top.dy)
+            ..lineTo(top.dx + 4 * sc, top.dy)
+            ..quadraticBezierTo(base.dx + 8 * sc, base.dy - height * 0.55,
+                base.dx + 5 * sc, base.dy)
+            ..close(),
+          Paint()..color = const Color(0xFF3A2415));
+      for (var i = 0; i < 6; i++) {
+        final a = -2.7 + i * 0.55;
+        final tip = Offset(top.dx + math.cos(a) * 44 * sc,
+            top.dy + math.sin(a) * 20 * sc + 10 * sc);
+        c.drawPath(
+            Path()
+              ..moveTo(top.dx, top.dy)
+              ..quadraticBezierTo((top.dx + tip.dx) / 2, tip.dy - 8 * sc,
+                  tip.dx, tip.dy)
+              ..quadraticBezierTo((top.dx + tip.dx) / 2, tip.dy + 2 * sc,
+                  top.dx, top.dy)
+              ..close(),
+            Paint()..color = const Color(0xFF3A2415));
+      }
+    }
+
+    palm(w * 0.06, h * 0.24, 0.9);
+    palm(w * 0.93, h * 0.28, 1.0);
+    palm(w * 0.30, h * 0.17, 0.65);
+
+    // جعيدي, walking off toward the sun
+    drawHeroStyle(
+      c,
+      me: cast[Save.charIndex],
+      at: Offset(w * (0.14 + 0.28 * t), horizon + h * 0.03),
+      t: t * 9,
+      vx: 60,
+      onGround: true,
+      facingRight: true,
+      style: 3,
+      scale: (h / 430).clamp(0.75, 2.0),
+    );
+  }
+
+  @override
+  bool shouldRepaint(_EndingPainter old) => old.t != t;
 }
