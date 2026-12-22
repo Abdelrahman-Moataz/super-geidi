@@ -3197,6 +3197,8 @@ class GeidiGame extends FlameGame {
     bossDown = false;
     bossSting = false;
     bossY = 0;
+    // the bat's collar was his pick for النخل; every other boss wears the crown
+    bossVariant = l.bossKind == 3 ? 2 : 0;
     bossIntroT = 0;
     bossEntryT = 0;
     bossHintT = l.boss ? 6.5 : 0;
