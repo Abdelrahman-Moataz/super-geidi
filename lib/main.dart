@@ -2974,7 +2974,8 @@ class GeidiGame extends FlameGame {
   // the file is only read once the game attaches, after the page has already
   // been built; the page rebuilds on this so the shop never shows a stale 0
   void Function()? onReady;
-  bool get isFinalLevel => land == 4 && levelIndex == 2;
+  bool get isFinalLevel =>
+      land == landNames.length - 1 && levelIndex == fieldLevelCount - 1;
   double t = 0;
   // how much of the screen the phone keeps for itself: the notch at the top and
   // the gesture bar at the bottom. The tray and the HUD keep clear of both.
@@ -4356,7 +4357,7 @@ class GeidiGame extends FlameGame {
 
   void startLevel(int index) {
     stopAllAudio();
-    levelIndex = index % 3;
+    levelIndex = index.clamp(0, fieldLevelCount - 1);
     level = buildLevel(levelIndex, land);
     hx = 120;
     hy = groundY;
@@ -4389,7 +4390,16 @@ class GeidiGame extends FlameGame {
   }
 
   void nextLevel() {
-    levelIndex = (levelIndex + 1) % 3;
+    // On to the next level of this land; off the end of a land, on to the first
+    // level of the next one. Twenty levels to a land, so the old `% 3` sent him
+    // back to level one after level three and levels four to twenty could never
+    // be reached by playing straight through.
+    if (levelIndex + 1 < fieldLevelCount) {
+      levelIndex += 1;
+    } else if (land + 1 < landNames.length) {
+      land += 1;
+      levelIndex = 0;
+    }
     camX = 0;
     _bgPic?.dispose();
     _bgPic = null;

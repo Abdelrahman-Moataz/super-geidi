@@ -24,8 +24,8 @@ void main() {
     final g = st.game as app.GeidiGame;
     // stand on the last level of the desert, then reach its flag
     g.land = 4;
-    g.levelIndex = 2;
-    g.startLevel(2);
+    g.levelIndex = app.fieldLevelCount - 1;
+    g.startLevel(app.fieldLevelCount - 1);
     await frames(tester, 10);
     expect(find.text('خلصت الحكاية'), findsNothing);
     g.hx = g.level.flagX + 10;
