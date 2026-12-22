@@ -28,7 +28,7 @@ Progress: one SharedPreferences key per land (`sg.done` … `sg.done5`), twenty 
 
 The ending: finishing level 100 shows «خلصت الحكاية» with the run's totals and a way back to المراحل.
 
-Tests: 44 files, 109 passing (`flutter test`). `flutter analyze`: 0 errors, 12 warnings, 94 infos (23 of those outside `test/`, mostly `avoid_print` in tests).
+Tests: 44 files, 109 passing (`flutter test`). `flutter analyze`: 0 errors, 12 warnings, 94 infos (23 of the 106 issues are outside `test/`; most of the rest are `avoid_print` in tests).
 
 ## What is not built
 - Three of the five bosses. الجرن، النخل and الصحراوي still end on an ordinary level with a flag. The art for each is being chosen with him, one boss at a time.
