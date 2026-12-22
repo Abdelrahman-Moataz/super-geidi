@@ -23,6 +23,9 @@ void main() {
     g.hx = 1830.0;
     g.hy = 560.0;
     g.lastSafeX = g.hx;
+    // the mushroom and the flower beside the row, so they can be judged with it
+    g.debugSpawnPickup(4, 1640.0, 430.0);
+    g.debugSpawnPickup(5, 1962.0, 430.0);
     await tester.pump(const Duration(milliseconds: 16));
     await expectLater(find.byType(MaterialApp),
         matchesGoldenFile('shots/b_row.png'));

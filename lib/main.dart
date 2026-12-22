@@ -4975,6 +4975,10 @@ class GeidiGame extends FlameGame {
     }
   }
 
+  // verification hook: put an item in the level for a capture
+  void debugSpawnPickup(int kind, double x, double y) =>
+      pickups.add(_Pickup(x, y, 0, kind));
+
   // verification hook: bump a block the way his head does
   void debugBump(int i) => _bumpBlock(i);
 
@@ -5487,6 +5491,17 @@ class GeidiGame extends FlameGame {
 
     // power-up pickups
     for (final pk in pickups) {
+      if (pk.kind == 4 || pk.kind == 5) {
+        // the mushroom and the flower are drawn as themselves, not as tokens
+        final o = Offset(pk.x, pk.y);
+        c.drawCircle(o, 27, Paint()..color = const Color(0x33FFF3D2));
+        if (pk.kind == 4) {
+          _drawMushroom(c, o);
+        } else {
+          _drawFlowerItem(c, o);
+        }
+        continue;
+      }
       final pw = _pwColor(pk.kind);
       c.drawCircle(Offset(pk.x, pk.y), 26,
           Paint()..color = pw.withValues(alpha: 0.28));
@@ -5862,6 +5877,91 @@ class GeidiGame extends FlameGame {
   // face, a lit top edge and a shaded bottom, and a dark umber outline. The
   // brick has courses in the same mud; the question blocks carry their mark in
   // the middle and a small motif in the corner that says what is inside.
+  // A mushroom in the farm's own colours: a clay cap with cream spots on a
+  // plaster stalk, outlined the way every other solid thing in the game is.
+  void _drawMushroom(Canvas c, Offset o) {
+    const outline = Color(0xFF5A3A16);
+    const cap = Color(0xFFB0663A);
+    const capLit = Color(0xFFC9814F);
+    const stalk = Color(0xFFE9D3A4);
+    final line = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.4
+      ..color = outline;
+    // stalk
+    final st = RRect.fromRectAndRadius(
+        Rect.fromCenter(center: o.translate(0, 11), width: 17, height: 20),
+        const Radius.circular(6));
+    c.drawRRect(st, Paint()..color = stalk);
+    c.drawRRect(st, line);
+    // cap: a wide dome sitting on the stalk
+    final dome = Path()
+      ..moveTo(o.dx - 21, o.dy + 3)
+      ..quadraticBezierTo(o.dx - 21, o.dy - 20, o.dx, o.dy - 20)
+      ..quadraticBezierTo(o.dx + 21, o.dy - 20, o.dx + 21, o.dy + 3)
+      ..close();
+    c.drawPath(dome, Paint()..color = cap);
+    c.drawPath(dome, line);
+    // the light along the top of the cap
+    c.drawPath(
+        Path()
+          ..moveTo(o.dx - 14, o.dy - 8)
+          ..quadraticBezierTo(o.dx - 6, o.dy - 17, o.dx + 5, o.dy - 16),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3
+          ..strokeCap = StrokeCap.round
+          ..color = capLit);
+    // three cream spots
+    for (final d in [const Offset(-10, -5), const Offset(2, -11), const Offset(11, -3)]) {
+      c.drawCircle(o.translate(d.dx, d.dy), 4.2, Paint()..color = const Color(0xFFF2E2C4));
+    }
+    // eyes on the stalk, so it reads as a thing that is alive
+    c.drawCircle(o.translate(-4, 11), 2.0, Paint()..color = outline);
+    c.drawCircle(o.translate(4, 11), 2.0, Paint()..color = outline);
+  }
+
+  // The flower: straw-gold petals round a dark middle on a green stem, the same
+  // gold and green the levels already use for straw and cane.
+  void _drawFlowerItem(Canvas c, Offset o) {
+    const outline = Color(0xFF5A3A16);
+    const petal = Color(0xFFE8B94F);
+    const petalLit = Color(0xFFF6D784);
+    const stem = Color(0xFF4C943D);
+    final line = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.2
+      ..color = outline;
+    // stem and a leaf
+    c.drawLine(o.translate(0, 4), o.translate(0, 22),
+        Paint()
+          ..color = stem
+          ..strokeWidth = 4
+          ..strokeCap = StrokeCap.round);
+    c.drawPath(
+        Path()
+          ..moveTo(o.dx + 1, o.dy + 15)
+          ..quadraticBezierTo(o.dx + 14, o.dy + 10, o.dx + 15, o.dy + 20)
+          ..quadraticBezierTo(o.dx + 6, o.dy + 20, o.dx + 1, o.dy + 15)
+          ..close(),
+        Paint()..color = stem);
+    // six petals, lit on the upper side
+    for (var k = 0; k < 6; k++) {
+      final a = -math.pi / 2 + k * math.pi / 3;
+      final centre = o.translate(math.cos(a) * 11, math.sin(a) * 11 - 6);
+      final r = Rect.fromCenter(center: centre, width: 15, height: 15);
+      c.drawOval(r, Paint()..color = petal);
+      c.drawOval(r.deflate(1), line);
+      c.drawOval(
+          Rect.fromCenter(
+              center: centre.translate(-1.5, -2.5), width: 7, height: 6),
+          Paint()..color = petalLit);
+    }
+    // the middle
+    c.drawCircle(o.translate(0, -6), 6.5, Paint()..color = const Color(0xFF6B4321));
+    c.drawCircle(o.translate(-1.5, -7.5), 2.2, Paint()..color = const Color(0xFFC9A06A));
+  }
+
   void _drawBlock(Canvas c, Rect r, int kind, bool used) {
     const outline = Color(0xFF6B4321);
     const mud = Color(0xFFC9A06A);
@@ -5922,15 +6022,7 @@ class GeidiGame extends FlameGame {
         c.drawLine(Offset(face.left + 2, y0 + 1.6),
             Offset(face.right - 2, y0 + 1.6), lit);
       }
-      // a few straw ends pressed into the mud, on the joints
-      final straw = Paint()
-        ..color = const Color(0xFFE0B85E)
-        ..strokeWidth = 2
-        ..strokeCap = StrokeCap.round;
-      c.drawLine(Offset(face.left + 6, face.top + course * 0.5),
-          Offset(face.left + 13, face.top + course * 0.5 + 4), straw);
-      c.drawLine(Offset(face.right - 14, face.top + course * 2.4),
-          Offset(face.right - 7, face.top + course * 2.4 - 4), straw);
+      // the face stays clean: at phone size a few straw strokes read as damage
     } else {
       // plaster face over a mud body
       c.drawRRect(RRect.fromRectAndRadius(r, rr), Paint()..color = mud);
