@@ -1976,6 +1976,15 @@ const Pal sahraPal = Pal(
 const List<String> landNames = ['الحقل', 'الترعة', 'الجرن', 'النخل', 'الحد الصحراوي'];
 
 // ---------------------------------------------------------------- level data
+// What a block can hold. Question blocks hand out items and treats, bricks
+// mostly just break but one in four was hiding something.
+const int blockCoin = 0; // a short run of coins
+const int blockItem = 1; // a mushroom, or a flower later in the level
+const int blockBrick = 2; // breaks; sometimes a coin inside
+const int blockStraw = 3; // a bundle of straw
+const int blockLife = 4; // an extra life
+const int blockBuff = 5; // honey, beans or cane
+
 class Level {
   final int index;
   final int land; // 0 الحقل, 1 الترعة
@@ -2209,7 +2218,7 @@ Level buildLevel(int index, [int land = 0]) {
         const Offset(1180, 430),
         const Offset(1246, 430),
       ]);
-      lv.blockKind.addAll([2, 1, 0, 2, 0, 2]);
+      lv.blockKind.addAll([blockBrick, blockItem, blockCoin, blockBrick, blockStraw, blockLife]);
       lv.insects.addAll([
         const Offset(700, 542),
         const Offset(1450, 542),
@@ -2252,7 +2261,7 @@ Level buildLevel(int index, [int land = 0]) {
         const Offset(1560, 420),
         const Offset(1626, 420),
       ]);
-      lv.blockKind.addAll([2, 0, 1, 0, 2]);
+      lv.blockKind.addAll([blockBrick, blockStraw, blockItem, blockCoin, blockBuff]);
       lv.insects.addAll([
         const Offset(600, 542),
         const Offset(1000, 542),
@@ -2298,7 +2307,7 @@ Level buildLevel(int index, [int land = 0]) {
         const Offset(1840, 420),
         const Offset(1906, 420),
       ]);
-      lv.blockKind.addAll([2, 0, 1, 2, 0, 2]);
+      lv.blockKind.addAll([blockBrick, blockBuff, blockItem, blockBrick, blockCoin, blockLife]);
       lv.insects.addAll([
         const Offset(600, 542),
         const Offset(900, 542),
@@ -4906,24 +4915,68 @@ class GeidiGame extends FlameGame {
       return;
     }
     final kind = level.blockKind[i];
-    if (kind == 2) {
+
+    if (kind == blockBrick) {
       blockUsed.add(i);
       _splinters(b.dx, b.dy, facingRight ? 1.0 : -1.0);
       _play('stomp', 0.3);
+      // one brick in four was holding a coin: he only finds out by breaking it
+      if (((b.dx * 7 + level.index * 13).round()) % 4 == 0) {
+        straw += 3;
+        Save.write(straw: straw);
+        _sparkle(Offset(b.dx, b.dy - 44));
+        _play('straw');
+      }
       return;
     }
+
     blockUsed.add(i);
-    if (kind == 0) {
-      straw += 1;
-      Save.write(straw: straw);
-      _sparkle(Offset(b.dx, b.dy - 46));
-      _play('straw');
-      _say('voice_straw');
-    } else {
-      pickups.add(_Pickup(b.dx, b.dy - 52, -320, 4));
-      _play('win', 0.4);
+    switch (kind) {
+      case blockCoin:
+        // a run of coins: three, straight up, the way Mario spills them
+        straw += 3;
+        Save.write(straw: straw);
+        for (var k = 0; k < 3; k++) {
+          _sparkle(Offset(b.dx + (k - 1) * 16.0, b.dy - 52 - k * 6));
+        }
+        _play('straw');
+        _say('voice_straw');
+        break;
+      case blockStraw:
+        straw += 8;
+        Save.write(straw: straw);
+        _sparkle(Offset(b.dx, b.dy - 46));
+        tipText = 'حزمة قش: ٨';
+        tipT = 1.8;
+        _play('straw');
+        break;
+      case blockLife:
+        lives = math.min(5, lives + 1);
+        _sparkle(Offset(b.dx, b.dy - 46));
+        tipText = 'حياة زيادة';
+        tipT = 2.0;
+        _play('win');
+        haptics.buzz(40);
+        break;
+      case blockBuff:
+        // honey, beans or cane, picked by where the block stands
+        powerKind = (i + level.index) % 3;
+        powerT = 14;
+        tipText = _pwWhat(powerKind);
+        tipT = 2.2;
+        _sparkle(Offset(b.dx, b.dy - 46));
+        _play('win', 0.5);
+        break;
+      default: // blockItem
+        // a mushroom early in the level, the flower once he is deeper in
+        pickups.add(
+            _Pickup(b.dx, b.dy - 52, -320, level.index >= 2 ? 5 : 4));
+        _play('win', 0.4);
     }
   }
+
+  // verification hook: bump a block the way his head does
+  void debugBump(int i) => _bumpBlock(i);
 
   // verification hook: where the insects are right now
   List<double> debugInsectXs() => [
@@ -5327,68 +5380,23 @@ class GeidiGame extends FlameGame {
       }
     }
 
-    // Mario's blocks: gold question blocks and breakable bricks
+    // The blocks: mud brick and plaster, the same family as the house and the
+    // crates. One frame, one outline, one bevel on both kinds, so a brick and a
+    // question block read as two things made by the same hand.
     for (var i = 0; i < level.blocks.length; i++) {
       final b = level.blocks[i];
       if (b.dx < camX - 100 || b.dx > camX + designW + 100) continue;
       final kind = level.blockKind[i];
-      if (kind == 2 && blockUsed.contains(i)) continue;
+      final isBrick = kind == blockBrick;
+      if (isBrick && blockUsed.contains(i)) continue;
       final used = blockUsed.contains(i);
       final bump = blockBump[i] ?? 0.0;
       final lift = bump > 0 ? -math.sin((1 - bump / 0.26) * math.pi) * 12 : 0.0;
-      final r = Rect.fromCenter(
-          center: Offset(b.dx, b.dy + lift), width: 62, height: 62);
-      if (kind == 2) {
-        // a brick: two courses, four bricks a course, mortar between
-        c.drawRect(r, Paint()..color = const Color(0xFFB4552F));
-        final mortar = Paint()
-          ..color = const Color(0xFF6E3018)
-          ..strokeWidth = 3;
-        for (final y in [r.top + 15.5, r.top + 31, r.top + 46.5]) {
-          c.drawLine(Offset(r.left, y), Offset(r.right, y), mortar);
-        }
-        for (final off in [0.0, 15.5]) {
-          for (var k = 0; k < 2; k++) {
-            final x = r.left + off + k * 31;
-            c.drawLine(Offset(x, r.top + (off == 0 ? 0 : 15.5)),
-                Offset(x, r.top + (off == 0 ? 15.5 : 31)), mortar);
-            c.drawLine(Offset(x, r.top + (off == 0 ? 31 : 46.5)),
-                Offset(x, r.top + (off == 0 ? 46.5 : 62)), mortar);
-          }
-        }
-        c.drawRect(r,
-            Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 3
-              ..color = const Color(0xFF6E3018));
-      } else {
-        final face = used
-            ? const Color(0xFF8A6A3A)
-            : const Color(0xFFE8B23C);
-        c.drawRRect(
-            RRect.fromRectAndRadius(r, const Radius.circular(7)),
-            Paint()..color = face);
-        c.drawRRect(
-            RRect.fromRectAndRadius(r.deflate(6), const Radius.circular(5)),
-            Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 3
-              ..color = used ? const Color(0xFF6B4F2A) : const Color(0xFFB07C1E));
-        if (!used) {
-          // the ? on a question block
-          final tp = TextPainter(
-              text: const TextSpan(
-                  text: '؟',
-                  style: TextStyle(
-                      fontFamily: 'Cairo',
-                      fontSize: 34,
-                      fontWeight: FontWeight.w800,
-                      color: Color(0xFF5A3A08))),
-              textDirection: TextDirection.rtl)
-            ..layout();
-          tp.paint(c, Offset(r.center.dx - tp.width / 2, r.center.dy - tp.height / 2));
-        }
-      }
+      _drawBlock(c,
+          Rect.fromCenter(
+              center: Offset(b.dx, b.dy + lift), width: 62, height: 62),
+          kind,
+          used);
     }
 
     // crates
@@ -5850,6 +5858,170 @@ class GeidiGame extends FlameGame {
     ..strokeJoin = StrokeJoin.round;
 
   // ---- الحقل: a scarab, a grasshopper and a bee.
+  // One block, drawn the same way for every kind: a mud body with a plaster
+  // face, a lit top edge and a shaded bottom, and a dark umber outline. The
+  // brick has courses in the same mud; the question blocks carry their mark in
+  // the middle and a small motif in the corner that says what is inside.
+  void _drawBlock(Canvas c, Rect r, int kind, bool used) {
+    const outline = Color(0xFF6B4321);
+    const mud = Color(0xFFC9A06A);
+    const mudDark = Color(0xFF96703F);
+    const mudLight = Color(0xFFE3C79B);
+    const plaster = Color(0xFFE9D3A4);
+    const strawGold = Color(0xFFE0B85E);
+    const rr = Radius.circular(8);
+
+    // the shadow it casts on nothing: just enough to lift it off the sky
+    c.drawRRect(
+        RRect.fromRectAndRadius(r.translate(0, 3), rr),
+        Paint()..color = const Color(0x22000000));
+    // a soft shade down the body so it reads as a solid lump, not a sticker
+    c.save();
+    c.clipRRect(RRect.fromRectAndRadius(r, rr));
+    c.drawRect(
+        Rect.fromLTWH(r.left, r.top + r.height * 0.55, r.width, r.height * 0.45),
+        Paint()..color = const Color(0x1A5A3A16));
+    c.drawRect(
+        Rect.fromLTWH(r.left, r.top, r.width, r.height * 0.35),
+        Paint()..color = const Color(0x14FFF6DF));
+    c.restore();
+
+    if (kind == blockBrick) {
+      // mud brick: three courses, the joints staggered the way a wall is
+      // actually laid, in a darker bake than the plaster blocks so the two
+      // kinds are told apart at a glance
+      c.drawRRect(RRect.fromRectAndRadius(r, rr), Paint()..color = const Color(0xFFB08A5A));
+      final face = r.deflate(5);
+      c.drawRect(face, Paint()..color = const Color(0xFFA9713F));
+      final mortar = Paint()
+        ..color = const Color(0xFF6E4A2A)
+        ..strokeWidth = 2.4;
+      final course = face.height / 3;
+      for (var row = 1; row < 3; row++) {
+        final y = face.top + row * course;
+        c.drawLine(Offset(face.left, y), Offset(face.right, y), mortar);
+      }
+      for (var row = 0; row < 3; row++) {
+        final y0 = face.top + row * course;
+        final y1 = y0 + course;
+        if (row.isEven) {
+          // two bricks: one joint in the middle
+          final x = face.left + face.width / 2;
+          c.drawLine(Offset(x, y0), Offset(x, y1), mortar);
+        } else {
+          // three bricks: joints a quarter and three quarters across
+          for (final f in [0.25, 0.75]) {
+            final x = face.left + face.width * f;
+            c.drawLine(Offset(x, y0), Offset(x, y1), mortar);
+          }
+        }
+        // each course catches the light along its top edge
+        final lit = Paint()
+          ..color = const Color(0xFFC6935E)
+          ..strokeWidth = 1.8;
+        c.drawLine(Offset(face.left + 2, y0 + 1.6),
+            Offset(face.right - 2, y0 + 1.6), lit);
+      }
+      // a few straw ends pressed into the mud, on the joints
+      final straw = Paint()
+        ..color = const Color(0xFFE0B85E)
+        ..strokeWidth = 2
+        ..strokeCap = StrokeCap.round;
+      c.drawLine(Offset(face.left + 6, face.top + course * 0.5),
+          Offset(face.left + 13, face.top + course * 0.5 + 4), straw);
+      c.drawLine(Offset(face.right - 14, face.top + course * 2.4),
+          Offset(face.right - 7, face.top + course * 2.4 - 4), straw);
+    } else {
+      // plaster face over a mud body
+      c.drawRRect(RRect.fromRectAndRadius(r, rr), Paint()..color = mud);
+      final faceColor = used
+          ? const Color(0xFFB49A72)
+          : switch (kind) {
+              blockCoin => const Color(0xFFEBCB7E),
+              blockStraw => strawGold,
+              blockLife => const Color(0xFFF2E2C4),
+              blockBuff => const Color(0xFFCFE0A8),
+              _ => plaster,
+            };
+      final face = RRect.fromRectAndRadius(r.deflate(5), const Radius.circular(6));
+      c.drawRRect(face, Paint()..color = faceColor);
+      c.drawRRect(
+          face.deflate(1),
+          Paint()
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2
+            ..color = const Color(0x5580552B));
+      if (!used) {
+        TextPainter mark(Color col) => TextPainter(
+              text: TextSpan(
+                  text: '؟',
+                  style: TextStyle(
+                      fontFamily: 'Cairo',
+                      fontSize: 36,
+                      fontWeight: FontWeight.w800,
+                      color: col)),
+              textDirection: TextDirection.rtl,
+            )..layout();
+        final hi = mark(const Color(0x66FFF6DF));
+        hi.paint(c,
+            Offset(r.center.dx - hi.width / 2,
+                r.center.dy - hi.height / 2 + 1.5));
+        final tp = mark(const Color(0xFF6B4321));
+        tp.paint(c,
+            Offset(r.center.dx - tp.width / 2, r.center.dy - tp.height / 2 - 1));
+        // the corner motif: what is in it
+        final ink = Paint()..color = const Color(0xFF6B4321);
+        switch (kind) {
+          case blockStraw: // three straw ends
+            final st = Paint()
+              ..color = const Color(0xFF8A6320)
+              ..strokeWidth = 2
+              ..strokeCap = StrokeCap.round;
+            for (var k = 0; k < 3; k++) {
+              c.drawLine(Offset(r.right - 15.0 + k * 3, r.bottom - 9),
+                  Offset(r.right - 12.0 + k * 3, r.bottom - 17), st);
+            }
+            break;
+          case blockLife: // a small heart
+            final hp = _heartPath(Offset(r.right - 13, r.bottom - 13), 5.5);
+            c.drawPath(hp, ink);
+            break;
+          case blockBuff: // a leaf
+            c.drawOval(
+                Rect.fromCenter(
+                    center: Offset(r.right - 13, r.bottom - 13),
+                    width: 13,
+                    height: 8),
+                ink);
+            break;
+          case blockCoin: // a coin
+            c.drawCircle(Offset(r.right - 13, r.bottom - 13), 5, ink);
+            break;
+        }
+      }
+    }
+
+    // the same lit top and shaded bottom on both kinds, then one outline
+    final lit = Paint()
+      ..color = mudLight
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round;
+    c.drawLine(Offset(r.left + 7, r.top + 2.5), Offset(r.right - 7, r.top + 2.5), lit);
+    final shade = Paint()
+      ..color = mudDark
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round;
+    c.drawLine(Offset(r.left + 7, r.bottom - 2.5), Offset(r.right - 7, r.bottom - 2.5), shade);
+    c.drawRRect(
+        RRect.fromRectAndRadius(r, rr),
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3
+          ..color = outline);
+  }
+
   void _drawFieldBug(Canvas c, int kind, double ix, double iy, double t, int i) {
     final step = math.sin(_gait * 14.0 + i) * 1.8;
     final blink = _blink(t, i);
