@@ -503,7 +503,16 @@ class _HomePageState extends State<HomePage> {
 
   @override
   Widget build(BuildContext context) {
-    final titleSize = (MediaQuery.of(context).size.width * 0.105).clamp(28.0, 52.0);
+    // A phone in landscape with the browser's own bars on it is about 360 px
+    // tall, and the front door has five rows to fit there: the title, the
+    // tagline, the art, three buttons and the credit. Everything below is
+    // measured from that height rather than from the width alone, so a short
+    // screen shrinks the rows instead of stacking them on top of each other.
+    final mq = MediaQuery.of(context);
+    final w = mq.size.width;
+    final h = mq.size.height;
+    final short = h < 480;
+    final titleSize = (w * 0.105).clamp(24.0, short ? 34.0 : 52.0);
     return Scaffold(
       backgroundColor: const Color(0xFF14200F),
       body: Directionality(
@@ -517,7 +526,7 @@ class _HomePageState extends State<HomePage> {
                   style: TextStyle(
                       fontFamily: _font ? 'Cairo' : null,
                       fontSize: titleSize,
-                      height: 1.5,
+                      height: 1.55,
                       fontWeight: FontWeight.w900,
                       color: const Color(0xFFFFF3D2),
                       shadows: const [
@@ -527,19 +536,21 @@ class _HomePageState extends State<HomePage> {
                             offset: Offset(0, 7),
                             blurRadius: 14),
                       ])),
+              // the title's drop shadow falls about 20 px below its own box, so
+              // the tagline gets a gap to sit in: without it the shadow lands
+              // on the words and eats the top of the line
+              SizedBox(height: short ? 8 : 6),
               // the tagline sits on the sky, not in a pill: a dark chip under a
               // big title reads as a speck at desktop width and worse on a
               // 390 px phone, and this is the first screen he sees
               Padding(
-                padding: const EdgeInsets.only(bottom: 4),
+                padding: EdgeInsets.only(bottom: short ? 2 : 4),
                 child: Text('مغامرة في أرض الصعيد',
                     textAlign: TextAlign.center,
                     style: TextStyle(
                         fontFamily: _font ? 'Cairo' : null,
-                        fontSize:
-                            (MediaQuery.of(context).size.width * 0.045)
-                                .clamp(16.0, 24.0),
-                        height: 1.2,
+                        fontSize: (w * 0.045).clamp(12.0, short ? 16.0 : 24.0),
+                        height: 1.25,
                         letterSpacing: 0.4,
                         fontWeight: FontWeight.w700,
                         color: const Color(0xFFFFE7A8),
@@ -572,18 +583,24 @@ class _HomePageState extends State<HomePage> {
                   children: [
                     geidiButton('ابدأ اللعبة',
                         primary: true,
+                        height: short ? 44 : null,
+                        textSize: short ? 20 : null,
                         onTap: () => _open(const GamePage(fromHome: true))),
-                    const SizedBox(height: 8),
+                    SizedBox(height: short ? 6 : 8),
                     Row(
                       children: [
                         Expanded(
                           child: geidiButton('الدكان',
+                              height: short ? 38 : null,
+                              textSize: short ? 16 : null,
                               onTap: () => _open(const GamePage(
                                   startShop: true, fromHome: true))),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
                           child: geidiButton('المراحل',
+                              height: short ? 38 : null,
+                              textSize: short ? 16 : null,
                               onTap: () => _open(const GamePage(
                                   startSelect: true, fromHome: true))),
                         ),
@@ -593,19 +610,22 @@ class _HomePageState extends State<HomePage> {
                     // here, pointing at the fixed download, so there is only
                     // ever one page to remember.
                     if (kIsWeb) ...[
-                      const SizedBox(height: 6),
+                      SizedBox(height: short ? 4 : 6),
                       SizedBox(
-                        height: 40,
-                        child: geidiButton('نزّل للأندرويد', onTap: dl.openApk),
+                        height: short ? 30 : 40,
+                        child: geidiButton('نزّل للأندرويد',
+                            height: short ? 30 : 40,
+                            textSize: short ? 14 : null,
+                            onTap: dl.openApk),
                       ),
                     ],
                     Padding(
-                      padding: const EdgeInsets.only(top: 6),
+                      padding: EdgeInsets.only(top: short ? 3 : 6),
                       child: Text('Made by LookersHub',
                           textAlign: TextAlign.center,
                           style: TextStyle(
                               fontFamily: _font ? 'Cairo' : null,
-                              fontSize: 12,
+                              fontSize: short ? 10 : 12,
                               letterSpacing: 0.6,
                               fontWeight: FontWeight.w600,
                               color: const Color(0x99FFF3D2))),
@@ -1308,93 +1328,105 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
         textDirection: TextDirection.rtl,
         child: Container(
           color: const Color(0xFF0B0F14),
-          padding: const EdgeInsets.fromLTRB(18, 28, 18, 18),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
+          child: LayoutBuilder(builder: (ctx, box) {
+            // The same page on a phone held sideways is about 360 px tall, so
+            // the header tightens up and the whole thing scrolls: nothing is
+            // allowed to hang off the bottom or out of the side.
+            final short = box.maxHeight < 480;
+            final pad = short ? 12.0 : 18.0;
+            return SingleChildScrollView(
+              padding: EdgeInsets.fromLTRB(pad, short ? 8 : 24, pad, 16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Expanded(
-                    child: Text('اختار المرحلة',
-                        style: TextStyle(
-                            fontFamily: 'Cairo',
-                            fontSize: 26,
-                            color: Colors.white,
-                            fontWeight: FontWeight.w700)),
-                  ),
-                  _roundButton('رجوع', () {
-                    if (widget.fromHome) {
-                      Navigator.of(context).pop();
-                    } else {
-                      setState(() => _selectOpen = false);
-                    }
-                  }),
-                ],
-              ),
-              const SizedBox(height: 18),
-              Text(land,
-                  style: const TextStyle(
-                      fontFamily: 'Cairo', fontSize: 20, color: Color(0xFFFFE7A8))),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  for (var i = 0; i < fieldLevelCount; i++) _levelButton(i),
-                ],
-              ),
-              const SizedBox(height: 26),
-              const Text('الأراضي التانية',
-                  style: TextStyle(
-                      fontFamily: 'Cairo', fontSize: 20, color: Color(0xFFFFE7A8))),
-              const SizedBox(height: 10),
-              Expanded(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.only(bottom: 24),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                  Row(
                     children: [
-                      Wrap(
-                        spacing: 12,
-                        runSpacing: 12,
-                        children: [
-                          _landCard(landNames[0],
-                              open: true,
-                              onTap: () => setState(() => _selectLand = 0)),
-                          _landCard(landNames[1],
-                              open: Save.canalOpen,
-                              onTap: Save.canalOpen
-                                  ? () => setState(() => _selectLand = 1)
-                                  : null),
-                          _landCard('الجرن',
-                              open: Save.granOpen,
-                              onTap: Save.granOpen
-                                  ? () => setState(() => _selectLand = 2)
-                                  : null),
-                          _landCard('النخل',
-                              open: Save.nakhlOpen,
-                              onTap: Save.nakhlOpen
-                                  ? () => setState(() => _selectLand = 3)
-                                  : null),
-                          _landCard('الصحراوي',
-                              open: Save.sahraOpen,
-                              onTap: Save.sahraOpen
-                                  ? () => setState(() => _selectLand = 4)
-                                  : null),
-                        ],
+                      Expanded(
+                        child: Text('اختار المرحلة',
+                            style: TextStyle(
+                                fontFamily: 'Cairo',
+                                fontSize: short ? 20 : 26,
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700)),
                       ),
-                      const SizedBox(height: 22),
-                      const Text('اللى جوه الصناديق',
-                          style: TextStyle(
-                              fontFamily: 'Cairo',
-                              fontSize: 20,
-                              color: Color(0xFFFFE7A8))),
-                      const SizedBox(height: 10),
-                      for (var k = 0; k < 4; k++) _powerRow(k),
+                      _roundButton('رجوع', () {
+                        if (widget.fromHome) {
+                          Navigator.of(context).pop();
+                        } else {
+                          setState(() => _selectOpen = false);
+                        }
+                      }),
                     ],
                   ),
-                ),
+                  SizedBox(height: short ? 8 : 18),
+                  Text(land,
+                      style: TextStyle(
+                          fontFamily: 'Cairo',
+                          fontSize: short ? 16 : 20,
+                          color: const Color(0xFFFFE7A8))),
+                  SizedBox(height: short ? 6 : 10),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      for (var i = 0; i < fieldLevelCount; i++)
+                        _levelCard('${i + 1}', i < Save.openCountFor(_selectLand),
+                            () {
+                          game.stopAllAudio();
+                          Navigator.of(context).pushReplacement(MaterialPageRoute(
+                              builder: (_) => GamePage(
+                                  startLevelIndex: i, startLand: _selectLand)));
+                        }, size: short ? 66 : 86),
+                    ],
+                  ),
+                  SizedBox(height: short ? 14 : 26),
+                  Text('الأراضي التانية',
+                      style: TextStyle(
+                          fontFamily: 'Cairo',
+                          fontSize: short ? 16 : 20,
+                          color: const Color(0xFFFFE7A8))),
+                  SizedBox(height: short ? 6 : 10),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      _landCard(landNames[0],
+                          open: true,
+                          onTap: () => setState(() => _selectLand = 0)),
+                      _landCard(landNames[1],
+                          open: Save.canalOpen,
+                          onTap: Save.canalOpen
+                              ? () => setState(() => _selectLand = 1)
+                              : null),
+                      _landCard('الجرن',
+                          open: Save.granOpen,
+                          onTap: Save.granOpen
+                              ? () => setState(() => _selectLand = 2)
+                              : null),
+                      _landCard('النخل',
+                          open: Save.nakhlOpen,
+                          onTap: Save.nakhlOpen
+                              ? () => setState(() => _selectLand = 3)
+                              : null),
+                      _landCard('الصحراوي',
+                          open: Save.sahraOpen,
+                          onTap: Save.sahraOpen
+                              ? () => setState(() => _selectLand = 4)
+                              : null),
+                    ],
+                  ),
+                  SizedBox(height: short ? 14 : 22),
+                  Text('اللى جوه الصناديق',
+                      style: TextStyle(
+                          fontFamily: 'Cairo',
+                          fontSize: short ? 16 : 20,
+                          color: const Color(0xFFFFE7A8))),
+                  SizedBox(height: short ? 6 : 10),
+                  for (var k = 0; k < 4; k++) _powerRow(k),
+                ],
               ),
-            ],
-          ),
+            );
+          }),
         ),
       ),
     );
@@ -1412,9 +1444,11 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
         }),
       );
 
-  Widget _levelCard(String label, bool open, VoidCallback onTap) => SizedBox(
-        width: 86,
-        height: 86,
+  Widget _levelCard(String label, bool open, VoidCallback onTap,
+          {double size = 86}) =>
+      SizedBox(
+        width: size,
+        height: size,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: open ? onTap : null,
@@ -1425,9 +1459,9 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
             ),
             child: Center(
               child: Text(label,
-                  style: const TextStyle(
+                  style: TextStyle(
                       fontFamily: 'Cairo',
-                      fontSize: 30,
+                      fontSize: size > 70 ? 30 : 22,
                       color: Colors.white,
                       fontWeight: FontWeight.w700)),
             ),
@@ -5650,7 +5684,8 @@ class _HomePainter extends CustomPainter {
           tuft);
     }
 
-    final scale = ((groundY - (h > w ? h * 0.24 : h * 0.42)) / 100).clamp(1.1, 2.3);
+    final scale =
+        ((groundY - (h > w ? h * 0.24 : h * 0.42)) / 100).clamp(0.5, 2.3);
     drawHeroStyle(canvas,
         me: spec, at: Offset(w * 0.5, gy + 4), t: t, vx: 30, scale: scale, style: 3);
   }
@@ -5680,7 +5715,11 @@ class _HomePainter extends CustomPainter {
 }
 
 Widget geidiButton(String label,
-          {bool primary = false, bool compact = false, required VoidCallback onTap}) =>
+        {bool primary = false,
+        bool compact = false,
+        double? height,
+        double? textSize,
+        required VoidCallback onTap}) =>
       ElevatedButton(
         onPressed: onTap,
         style: ElevatedButton.styleFrom(
@@ -5689,7 +5728,8 @@ Widget geidiButton(String label,
           foregroundColor:
               primary ? const Color(0xFFF4FFE9) : const Color(0xFFFFF3D2),
           elevation: 0,
-          minimumSize: Size(0, compact ? 50 : (primary ? 62 : 50)),
+          minimumSize:
+              Size(0, height ?? (compact ? 50 : (primary ? 62 : 50))),
           padding: EdgeInsets.zero,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(primary ? 20 : 16),
@@ -5703,7 +5743,7 @@ Widget geidiButton(String label,
         child: Text(label,
             style: TextStyle(
                 fontFamily: 'Cairo',
-                fontSize: compact ? 19 : (primary ? 24 : 18),
+                fontSize: textSize ?? (compact ? 19 : (primary ? 24 : 18)),
                 fontWeight: FontWeight.w800)),
       );
 
