@@ -2310,9 +2310,9 @@ Level buildLevel(int index, [int land = 0]) {
   }
   // The boss of this land, in front of the flag. Only the field has one so
   // far; the other lands come one at a time, each with its own fight.
-  if (index == fieldLevelCount - 1 && (land == 0 || land == 1)) {
+  if (index == fieldLevelCount - 1 && land <= 2) {
     lv.boss = true;
-    lv.bossKind = land == 1 ? 1 : 0;
+    lv.bossKind = land;
     // The arena is the fight: one flat floor, and nothing else on it. No pits
     // to fall in, no canal to jump, no straw to collect, no crates, no palm to
     // get round, no other bug alive. He asked for a boss level of its own, not
@@ -2997,6 +2997,8 @@ class GeidiGame extends FlameGame {
   double bossX = 0, bossVx = 0, bossT = 0, bossFlash = 0, bossDownT = 0;
   int bossPhase = 0, bossFace = -1;
   bool bossDown = false;
+  bool bossSting = false; // the sting has already landed this cycle
+  int bossVariant = 0; // which of the land boss's forms is drawn
   // the beat when the thing can actually be hurt: the beetle after it has
   // spent itself, النداهة while the call has stopped
   bool get bossOpen =>
@@ -3159,6 +3161,7 @@ class GeidiGame extends FlameGame {
     bossPhase = l.boss ? -1 : 0;
     bossFace = -1;
     bossDown = false;
+    bossSting = false;
     bossIntroT = 0;
     bossEntryT = 0;
     bossHintT = l.boss ? 6.5 : 0;
@@ -3623,6 +3626,61 @@ class GeidiGame extends FlameGame {
       return;
     }
     bossT += dt;
+    if (level.bossKind == 2) {
+      // The scorpion king. It closes in slowly, lifts the tail, and drives the
+      // stinger into the ground in front of it. The lift is the tell: it takes
+      // long enough to see, and the ground it stings stays dangerous for a
+      // moment after the slam. Then the stinger is stuck and it is open.
+      bossFace = hx < bossX ? -1 : 1;
+      switch (bossPhase) {
+        case 0: // walking him down, tail half up
+          bossVx = 0;
+          if ((hx - bossX).abs() > 200) {
+            bossX += bossFace * 62.0 * dt;
+            bossX = bossX.clamp(level.bossMin, level.bossMax);
+          }
+          if (bossT > 1.05) {
+            bossPhase = 1;
+            bossT = 0;
+            bossSting = false;
+            _play('stomp');
+          }
+          break;
+        case 1: // the tail comes up: the tell
+          bossVx = 0;
+          if (bossT > 0.62) {
+            bossPhase = 2;
+            bossT = 0;
+          }
+          break;
+        case 2: // the sting comes down
+          bossVx = 0;
+          if (bossT > 0.17 && !bossSting) {
+            bossSting = true;
+            _dust(bossX + bossFace * 118, groundY - 6, 520);
+            shake = math.max(shake, 0.3);
+            shakeAmp = math.max(shakeAmp, 3.0);
+            final dx = (hx - bossX) * bossFace;
+            if (dx > -20 && dx < 150 && hy > groundY - 90 && invuln <= 0) {
+              _hurt();
+            }
+          }
+          if (bossT > 0.5) {
+            bossPhase = 3;
+            bossT = 0;
+          }
+          break;
+        case 3: // stuck in the ground, and open to a hit
+          bossVx = 0;
+          if (bossT > 1.15) {
+            bossPhase = 0;
+            bossT = 0;
+          }
+          break;
+      }
+      _bossHitTest(prevHy, fallVy);
+      return;
+    }
     if (level.bossKind == 1) {
       // She stands where she is and calls. The call drags him in, and while it
       // is going she cannot be touched: swinging at her then costs a heart.
@@ -3709,8 +3767,11 @@ class GeidiGame extends FlameGame {
   // still working costs him a heart, and so does letting it run into him.
   // Stomping its head and swinging the naboot both land a hit.
   void _bossHitTest(double prevHy, double fallVy) {
-    final reach = level.bossKind == 1 ? 44.0 : 54.0;
-    final top = level.bossKind == 1 ? groundY - 158.0 : groundY - 92.0;
+    final reach =
+        level.bossKind == 1 ? 44.0 : (level.bossKind == 2 ? 62.0 : 54.0);
+    final top = level.bossKind == 1
+        ? groundY - 158.0
+        : (level.bossKind == 2 ? groundY - 128.0 : groundY - 92.0);
     if ((hx - bossX).abs() < reach && hy > top - 44 && hy < groundY + 12) {
       final fromAbove = fallVy > 60 && prevHy <= top + 20;
       final open = bossOpen;
@@ -5886,6 +5947,10 @@ class GeidiGame extends FlameGame {
       _drawNaddaha(c);
       return;
     }
+    if (level.bossKind == 2) {
+      _drawGranBoss(c);
+      return;
+    }
     final double rise =
         bossArose ? 0.0 : (1.0 - (bossEntryT / 0.95).clamp(0.0, 1.0)) * 190.0;
     if (rise > 0) {
@@ -6089,6 +6154,313 @@ class GeidiGame extends FlameGame {
   // dawn, her face pale and her eyes black. She is drawn as a still figure,
   // not a cartoon: the tarha falls to her waist, the dress is one dark bell to
   // the ground, and the only thing that ever moves is the call.
+  // ---- الجرن boss: the scorpion king
+  // Drawn from the same parts as the land's own scorpion, four times the size:
+  // a plated back, a tail that lifts for the tell and drives down for the
+  // sting, two pincers, and a crown, because it is the end of the land.
+  void _drawGranBoss(Canvas c) {
+    final dir = bossFace.toDouble();
+    final down = bossDown ? (bossDownT / 1.6).clamp(0.0, 1.0) : 0.0;
+    var x = bossX;
+    final alpha = bossDown ? 1.0 - down * 0.85 : 1.0;
+    final gy = groundY + down * 26;
+    final shell = Color(bossVariant == 1
+        ? 0xFF8E6B4A
+        : (bossVariant == 2 ? 0xFFA0522D : 0xFFB5651D));
+    final shellEdge = Color(bossVariant == 1
+        ? 0xFF3E2A18
+        : (bossVariant == 2 ? 0xFF4A1F08 : 0xFF5A2C0A));
+    final shellDark = Color(bossVariant == 1
+        ? 0xFF5C412A
+        : (bossVariant == 2 ? 0xFF6E3413 : 0xFF7A3E10));
+    final shellLight = Color(bossVariant == 1
+        ? 0xFFC2AC8E
+        : (bossVariant == 2 ? 0xFFC97B4A : 0xFFD98A3D));
+    final sting = Color(bossVariant == 2 ? 0xFF8E44AD : 0xFFC0392B);
+
+    // where the stinger is: half up, all the way up on the tell, in the ground
+    // on the slam
+    double tipX, tipY;
+    if (bossPhase == 1) {
+      final k = (bossT / 0.62).clamp(0.0, 1.0);
+      tipX = x + dir * (10 + 34 * k);
+      tipY = gy - (150 + 62 * k);
+    } else if (bossPhase == 2) {
+      final k = (bossT / 0.22).clamp(0.0, 1.0);
+      tipX = x + dir * (44 + 78 * k);
+      tipY = gy - 212 + 206 * k;
+    } else if (bossPhase == 3) {
+      tipX = x + dir * 122;
+      tipY = gy - 6;
+    } else {
+      tipX = x + dir * 10;
+      tipY = gy - 150;
+    }
+
+    if (alpha < 1) {
+      c.saveLayer(
+          Rect.fromLTWH(_viewX - 60, groundY - 300, _viewW + 120, 330),
+          Paint()..color = Colors.white.withValues(alpha: alpha));
+    }
+    // shadow
+    c.drawOval(
+        Rect.fromCenter(center: Offset(x, groundY + 2), width: 250, height: 22),
+        Paint()..color = const Color(0x44000000));
+    // legs: three a side, bent, behind the shell
+    final legP = Paint()
+      ..color = shellEdge
+      ..strokeWidth = 12
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final legIn = Paint()
+      ..color = shellLight
+      ..strokeWidth = 6
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    for (var i = 0; i < 3; i++) {
+      final bx = x - dir * 40 + dir * (i * 44);
+      for (final side in [-1.0, 1.0]) {
+        final kx = bx + side * (70 + i * 6);
+        final ky = gy - 98 + i * 4;
+        final fx = bx + side * (124 + i * 14);
+        c.drawPath(
+            Path()
+              ..moveTo(bx, gy - 58)
+              ..lineTo(kx, ky)
+              ..lineTo(fx, gy - 2),
+            legP);
+        c.drawPath(
+            Path()
+              ..moveTo(bx, gy - 58)
+              ..lineTo(kx, ky)
+              ..lineTo(fx, gy - 2),
+            legIn);
+      }
+    }
+    // tail: a chain of segments from the back over the top, thinning to the tip
+    var px = x - dir * 86;
+    var py = gy - 96;
+    const segs = 8;
+    for (var i = 1; i <= segs; i++) {
+      final u = i / segs;
+      // a quadratic from the back up over to the tip
+      final cx1 = x - dir * 150;
+      final cy1 = gy - 230;
+      final qx = (1 - u) * (1 - u) * (x - dir * 86) +
+          2 * (1 - u) * u * cx1 +
+          u * u * tipX;
+      final qy = (1 - u) * (1 - u) * (gy - 96) +
+          2 * (1 - u) * u * cy1 +
+          u * u * tipY;
+      final w = 34.0 - 18.0 * u;
+      c.drawLine(Offset(px, py), Offset(qx, qy),
+          Paint()
+            ..color = shellEdge
+            ..strokeWidth = w + 6
+            ..strokeCap = StrokeCap.round);
+      c.drawLine(Offset(px, py), Offset(qx, qy),
+          Paint()
+            ..color = shell
+            ..strokeWidth = w
+            ..strokeCap = StrokeCap.round);
+      px = qx;
+      py = qy;
+    }
+    // the bulb and the stinger
+    c.drawCircle(Offset(px, py), 20, Paint()..color = shell);
+    c.drawCircle(Offset(px, py), 20,
+        Paint()
+          ..color = shellEdge
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 4);
+    final ang = bossPhase == 3 ? 1.35 : (bossPhase == 2 ? 1.0 : -0.5);
+    final sx = px + math.cos(ang + (dir > 0 ? 0 : math.pi)) * 30;
+    final sy = py + math.sin(ang) * 30;
+    c.drawPath(
+        Path()
+          ..moveTo(px - 12, py - 4)
+          ..quadraticBezierTo(px + (sx - px) * 0.7 - 8, py + (sy - py) * 0.7,
+              sx, sy)
+          ..quadraticBezierTo(px + (sx - px) * 0.5 + 8, py + (sy - py) * 0.5,
+              px + 12, py - 4)
+          ..close(),
+        Paint()..color = sting);
+    // shell
+    c.drawOval(Rect.fromCenter(center: Offset(x, gy - 70), width: 196, height: 118),
+        Paint()..color = shell);
+    c.drawOval(Rect.fromCenter(center: Offset(x, gy - 70), width: 196, height: 118),
+        Paint()
+          ..color = shellEdge
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 5);
+    c.drawOval(
+        Rect.fromCenter(center: Offset(x - dir * 22, gy - 96), width: 96, height: 40),
+        Paint()..color = shellLight.withValues(alpha: 0.55));
+    for (var i = 0; i < 3; i++) {
+      final w = 132.0 - i * 22;
+      c.drawPath(
+          Path()
+            ..moveTo(x - w / 2, gy - 92 + i * 22)
+            ..quadraticBezierTo(x, gy - 110 + i * 22, x + w / 2, gy - 92 + i * 22),
+          Paint()
+            ..color = shellDark
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 4);
+    }
+    // head plate and eyes
+    final hx0 = x + dir * 78;
+    final hy0 = gy - 106;
+    c.drawOval(Rect.fromCenter(center: Offset(hx0, hy0), width: 88, height: 66),
+        Paint()..color = shell);
+    c.drawOval(Rect.fromCenter(center: Offset(hx0, hy0), width: 88, height: 66),
+        Paint()
+          ..color = shellEdge
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 4);
+
+    // pincers: an arm, a palm and two fingers, held out in front
+    for (final k in [0.0, 1.0]) {
+      final sy0 = gy - 58 + k * 44;
+      final ex = x + dir * (76 + k * 6);
+      final ey = sy0 - 6 + k * 26;
+      final wx = ex + dir * 52;
+      final wy = ey + 10;
+      final armP = Paint()
+        ..color = shellEdge
+        ..strokeWidth = 22
+        ..strokeCap = StrokeCap.round;
+      final armI = Paint()
+        ..color = shell
+        ..strokeWidth = 15
+        ..strokeCap = StrokeCap.round;
+      c.drawLine(Offset(x + dir * 40, sy0), Offset(ex, ey), armP);
+      c.drawLine(Offset(x + dir * 40, sy0), Offset(ex, ey), armI);
+      c.drawLine(Offset(ex, ey), Offset(wx, wy), armP);
+      c.drawLine(Offset(ex, ey), Offset(wx, wy), armI);
+      c.drawOval(Rect.fromCenter(center: Offset(wx, wy), width: 62, height: 52),
+          Paint()..color = shell);
+      c.drawOval(Rect.fromCenter(center: Offset(wx, wy), width: 62, height: 52),
+          Paint()
+            ..color = shellEdge
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 4);
+      final open = bossPhase == 1 || bossPhase == 2 ? 1.0 : 0.65;
+      for (final a in [-0.62, 0.5]) {
+        final fx = wx + dir * (50 + 6 * a.abs());
+        final fy = wy + a * 54 * open;
+        final finger = Path()
+          ..moveTo(wx + dir * 8, wy + a * 10)
+          ..quadraticBezierTo(wx + dir * 34, wy + a * 22 * open, fx, fy)
+          ..quadraticBezierTo(
+              wx + dir * 36, wy + a * 4 * open, wx + dir * 10, wy - a * 6);
+        c.drawPath(finger, Paint()..color = shell);
+        c.drawPath(
+            finger,
+            Paint()
+              ..color = shellEdge
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 4
+              ..strokeJoin = StrokeJoin.round);
+        c.drawCircle(Offset(fx, fy), 5, Paint()..color = shellEdge);
+      }
+      c.drawOval(
+          Rect.fromCenter(
+              center: Offset(wx - dir * 6, wy - 6), width: 30, height: 18),
+          Paint()..color = shellLight.withValues(alpha: 0.5));
+    }
+    // the eyes sit on top of the head, over everything else, so they always
+    // read: the whole fight is watching which way it is looking
+    final eyeGlow = bossPhase == 1 || bossPhase == 2;
+    final eyeCol = eyeGlow ? const Color(0xFFFF7A45) : const Color(0xFFF4D03F);
+    for (final e in [
+      [hx0 + dir * 14, hy0 - 20, 11.0],
+      [hx0 - dir * 12, hy0 - 10, 7.5],
+    ]) {
+      final ex = e[0], ey = e[1], r = e[2];
+      c.drawCircle(Offset(ex, ey), r, Paint()..color = eyeCol);
+      c.drawCircle(
+          Offset(ex, ey),
+          r,
+          Paint()
+            ..color = const Color(0xFF3B2A14)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.5);
+      c.drawCircle(
+          Offset(ex + 1, ey), r * 0.42, Paint()..color = const Color(0xFF20140A));
+      c.drawCircle(Offset(ex - r * 0.3, ey - r * 0.3), r * 0.2,
+          Paint()..color = Colors.white70);
+    }
+    // headgear: the crown, a crest of mud brick, or a pair of horns
+    if (!bossDown && bossVariant == 1) {
+      for (var i = 0; i < 3; i++) {
+        final w = 52.0 - i * 10;
+        final rr = RRect.fromRectAndRadius(
+            Rect.fromCenter(
+                center: Offset(hx0, hy0 - 44 + i * 16), width: w, height: 15),
+            const Radius.circular(4));
+        c.drawRRect(rr, Paint()..color = const Color(0xFFC2AC8E));
+        c.drawRRect(
+            rr,
+            Paint()
+              ..color = const Color(0xFF6B5540)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 2.5);
+      }
+    } else if (!bossDown && bossVariant == 2) {
+      for (final side in [-1.0, 1.0]) {
+        final horn = Path()
+          ..moveTo(hx0 + side * 16, hy0 - 30)
+          ..quadraticBezierTo(
+              hx0 + side * 34, hy0 - 68, hx0 + side * 14, hy0 - 82)
+          ..quadraticBezierTo(
+              hx0 + side * 8, hy0 - 56, hx0 + side * 2, hy0 - 40)
+          ..close();
+        c.drawPath(horn, Paint()..color = const Color(0xFFE8C547));
+        c.drawPath(
+            horn,
+            Paint()
+              ..color = const Color(0xFF8A6A12)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 3);
+      }
+    }
+    if (!bossDown && bossVariant == 0) {
+      final cw = 62.0;
+      final cy0 = hy0 - 46;
+      c.drawPath(
+          Path()
+            ..moveTo(hx0 - cw / 2, cy0 + 16)
+            ..lineTo(hx0 - cw / 2, cy0 - 6)
+            ..lineTo(hx0 - cw / 4, cy0 + 6)
+            ..lineTo(hx0, cy0 - 20)
+            ..lineTo(hx0 + cw / 4, cy0 + 6)
+            ..lineTo(hx0 + cw / 2, cy0 - 6)
+            ..lineTo(hx0 + cw / 2, cy0 + 16)
+            ..close(),
+          Paint()..color = const Color(0xFFE8C547));
+      c.drawPath(
+          Path()
+            ..moveTo(hx0 - cw / 2, cy0 + 16)
+            ..lineTo(hx0 - cw / 2, cy0 - 6)
+            ..lineTo(hx0 - cw / 4, cy0 + 6)
+            ..lineTo(hx0, cy0 - 20)
+            ..lineTo(hx0 + cw / 4, cy0 + 6)
+            ..lineTo(hx0 + cw / 2, cy0 - 6)
+            ..lineTo(hx0 + cw / 2, cy0 + 16)
+            ..close(),
+          Paint()
+            ..color = const Color(0xFF8A6A12)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3.5);
+    }
+    if (alpha < 1) c.restore();
+    // open and quiet: the warm pulse says hit it now
+    if (bossPhase == 3 && !bossDown) {
+      final k = 0.5 + 0.5 * math.sin(bossT * 9.0);
+      _warmGlow(c, Offset(x, gy - 70), 150 + k * 16, k);
+    }
+  }
+
   void _drawNaddaha(Canvas c) {
     if (bossDown && bossDownT > 1.6) return;
     final double rise =

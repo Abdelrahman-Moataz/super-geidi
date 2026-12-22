@@ -68,13 +68,13 @@ void main() {
     }
   });
 
-  test('the last level of the field and the canal is a boss, the rest are not',
+  test('the last level of the first three lands is a boss, the rest are not',
       () {
     final last = app.fieldLevelCount - 1;
     for (var land = 0; land < app.landNames.length; land++) {
       for (var i = 0; i < app.fieldLevelCount; i++) {
         final lv = app.buildLevel(i, land);
-        if (i == last && land <= 1) {
+        if (i == last && land <= 2) {
           expect(lv.boss, isTrue, reason: '${app.landNames[land]} $i');
           // the arena is him and the monster: nothing else in it
           expect(lv.water, isEmpty);

@@ -19,15 +19,19 @@ void main() {
     expect(app.buildLevel(1, 0).boss, isFalse);
   });
 
-  test('only the canal land and the last one have a boss', () {
-    // the field ends with the beetle, the canal with النداهة
+  test('the first three lands each end with their own boss', () {
+    // the field ends with the beetle, the canal with النداهة, the gran with
+    // the scorpion king
     final field = app.buildLevel(app.fieldLevelCount - 1, 0);
     expect(field.boss, isTrue);
     expect(field.bossKind, 0);
     final canal = app.buildLevel(app.fieldLevelCount - 1, 1);
     expect(canal.boss, isTrue);
     expect(canal.bossKind, 1);
-    for (final land in [2, 3, 4]) {
+    final gran = app.buildLevel(app.fieldLevelCount - 1, 2);
+    expect(gran.boss, isTrue);
+    expect(gran.bossKind, 2);
+    for (final land in [3, 4]) {
       expect(app.buildLevel(app.fieldLevelCount - 1, land).boss, isFalse);
     }
   });
