@@ -2026,6 +2026,38 @@ const int fieldLevelCount = 20;
 // are the same parts, only more of them as the number goes up. A seeded
 // generator, so level 12 is the same level every time he opens it, on the
 // phone and on the web alike, and it never depends on what happened before.
+// Which of the land's three insects a level carries, and how many. The mix
+// changes from level to level - one kind here, two there, all three later on -
+// so a land never feels like the same trio walking at him in the same order.
+// It is worked out from the level's number alone, so the same level is the
+// same every time he plays it. The count climbs with the level, and the
+// single-kind levels are the shortest, so nothing spikes: a level of nothing
+// but hoppers has three of them, not six.
+List<int> _insectMix(int n, int land) {
+  // the kinds are rotated per land, so two lands do not march in step
+  final a = (n + land) % 3;
+  final b = (n + land + 1) % 3;
+  final c = (n + land + 2) % 3;
+  if (n == 0 || n == 1 || n == 9) {
+    // one kind, and only three of them: the level teaches one movement
+    return n == 9 ? [a, a, a, a] : [a, a, a];
+  }
+  if (n == 2 || n == 3 || n == 10) {
+    // two kinds, alternating
+    return [a, b, a, b];
+  }
+  if (n == 4 || n == 11) {
+    // two kinds, and one of them twice as common
+    return [a, a, b, a, b];
+  }
+  if (n <= 8) {
+    // all three, five of them
+    return [a, b, c, a, b];
+  }
+  if (n <= 12) return [a, b, c, c, b, a];
+  return n.isEven ? [a, b, c, a, b, c, c] : [a, b, c, c, b, a, b];
+}
+
 void _generatedLayout(Level lv) {
   final n = (lv.index - 3).clamp(0, fieldLevelCount - 4); // 0..16
   final rnd = math.Random(lv.land * 977 + lv.index * 131);
@@ -2071,7 +2103,8 @@ void _generatedLayout(Level lv) {
 
   // the bugs: one more every three levels, spread across the floor. Only on
   // the part of the floor he actually walks, never behind the start.
-  final bugs = math.min(3 + (n / 3).floor(), 8);
+  final mix = _insectMix(n, lv.land);
+  final bugs = math.min(mix.length, 8);
   final walkable = lv.ground
       .map((g) => [math.max(g[0], 260.0), g[1]])
       .where((g) => g[1] - g[0] > 120)
@@ -2080,7 +2113,7 @@ void _generatedLayout(Level lv) {
     final g = walkable[i % walkable.length];
     final bx = g[0] + (g[1] - g[0]) * ((i + 1) / (bugs + 1));
     lv.insects.add(Offset(bx, 542));
-    lv.insectKind.add(i % 3);
+    lv.insectKind.add(mix[i % mix.length]);
   }
 
   // the land's own hazard, in the amount its number asks for, and never
