@@ -19,9 +19,9 @@ void main() {
     expect(app.buildLevel(1, 0).boss, isFalse);
   });
 
-  test('the first three lands each end with their own boss', () {
+  test('every land ends with its own boss', () {
     // the field ends with the beetle, the canal with النداهة, the gran with
-    // the scorpion king
+    // the scorpion king, the grove with the bat, the desert with the lizard
     final field = app.buildLevel(app.fieldLevelCount - 1, 0);
     expect(field.boss, isTrue);
     expect(field.bossKind, 0);
@@ -31,8 +31,11 @@ void main() {
     final gran = app.buildLevel(app.fieldLevelCount - 1, 2);
     expect(gran.boss, isTrue);
     expect(gran.bossKind, 2);
-    for (final land in [3, 4]) {
-      expect(app.buildLevel(app.fieldLevelCount - 1, land).boss, isFalse);
-    }
+    final nakhl = app.buildLevel(app.fieldLevelCount - 1, 3);
+    expect(nakhl.boss, isTrue);
+    expect(nakhl.bossKind, 3);
+    final sahra = app.buildLevel(app.fieldLevelCount - 1, 4);
+    expect(sahra.boss, isTrue);
+    expect(sahra.bossKind, 4);
   });
 }

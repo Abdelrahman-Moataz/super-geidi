@@ -2343,7 +2343,7 @@ Level buildLevel(int index, [int land = 0]) {
   }
   // The boss of this land, in front of the flag. Only the field has one so
   // far; the other lands come one at a time, each with its own fight.
-  if (index == fieldLevelCount - 1 && land <= 3) {
+  if (index == fieldLevelCount - 1) {
     lv.boss = true;
     lv.bossKind = land;
     // The arena is the fight: one flat floor, and nothing else on it. No pits
@@ -3661,6 +3661,57 @@ class GeidiGame extends FlameGame {
       return;
     }
     bossT += dt;
+    if (level.bossKind == 4) {
+      // The lizard king. It crouches, hisses, and comes at him along the
+      // ground faster than he can walk - the only way past is over it. After
+      // the charge it is spent and open, which is the whole fight.
+      bossFace = hx < bossX ? -1 : 1;
+      switch (bossPhase) {
+        case 0: // standing, tail swishing
+          bossVx = 0;
+          if (bossT > 0.9) {
+            bossPhase = 1;
+            bossT = 0;
+          }
+          break;
+        case 1: // crouch and hiss: the tell
+          bossVx = 0;
+          if (bossT > 0.5) {
+            bossPhase = 2;
+            bossT = 0;
+            bossVx = bossFace * 360.0;
+            _dust(bossX - bossFace * 40, groundY - 6, 320);
+            _play('stomp');
+          }
+          break;
+        case 2: // the charge
+          bossX += bossVx * dt;
+          if (bossX <= level.bossMin) {
+            bossX = level.bossMin;
+            bossPhase = 3;
+            bossT = 0;
+            _dust(bossX, groundY - 6, 400);
+          } else if (bossX >= level.bossMax) {
+            bossX = level.bossMax;
+            bossPhase = 3;
+            bossT = 0;
+            _dust(bossX, groundY - 6, 400);
+          } else if (bossT > 1.5) {
+            bossPhase = 3;
+            bossT = 0;
+          }
+          break;
+        case 3: // skidded to a stop, and open
+          bossVx = 0;
+          if (bossT > 1.05) {
+            bossPhase = 0;
+            bossT = 0;
+          }
+          break;
+      }
+      _bossHitTest(prevHy, fallVy);
+      return;
+    }
     if (level.bossKind == 3) {
       // The bat of النخل. It hangs above the flag, drops on him, and is only
       // open while it is down on the ground getting its breath back. The wings
@@ -3857,12 +3908,16 @@ class GeidiGame extends FlameGame {
   void _bossHitTest(double prevHy, double fallVy) {
     final reach = level.bossKind == 1
         ? 44.0
-        : (level.bossKind == 2 ? 62.0 : (level.bossKind == 3 ? 72.0 : 54.0));
+        : (level.bossKind == 2
+            ? 62.0
+            : (level.bossKind == 3 ? 72.0 : (level.bossKind == 4 ? 66.0 : 54.0)));
     final top = level.bossKind == 1
         ? groundY - 158.0
         : (level.bossKind == 2
             ? groundY - 128.0
-            : (level.bossKind == 3 ? bossY - 46.0 : groundY - 92.0));
+            : (level.bossKind == 3
+                ? bossY - 46.0
+                : (level.bossKind == 4 ? groundY - 104.0 : groundY - 92.0)));
     final floor = level.bossKind == 3 ? bossY + 52.0 : groundY + 12;
     if ((hx - bossX).abs() < reach && hy > top - 44 && hy < floor) {
       final fromAbove = fallVy > 60 && prevHy <= top + 20;
@@ -6047,6 +6102,10 @@ class GeidiGame extends FlameGame {
       _drawNakhlBoss(c);
       return;
     }
+    if (level.bossKind == 4) {
+      _drawSahraBoss(c);
+      return;
+    }
     final double rise =
         bossArose ? 0.0 : (1.0 - (bossEntryT / 0.95).clamp(0.0, 1.0)) * 190.0;
     if (rise > 0) {
@@ -6250,6 +6309,199 @@ class GeidiGame extends FlameGame {
   // dawn, her face pale and her eyes black. She is drawn as a still figure,
   // not a cartoon: the tarha falls to her waist, the dress is one dark bell to
   // the ground, and the only thing that ever moves is the call.
+  // ---- الحد الصحراوي boss: the lizard king
+  // Long and low, with a spiny ridge down its back and a tail that drags a
+  // line in the sand: it is built to look like it is about to run at him.
+  void _drawSahraBoss(Canvas c) {
+    final dir = bossFace.toDouble();
+    final x = bossX;
+    final down = bossDown ? (bossDownT / 1.6).clamp(0.0, 1.0) : 0.0;
+    final alpha = bossDown ? 1.0 - down * 0.85 : 1.0;
+    final gy = groundY + down * 20;
+    final hide = Color(bossVariant == 1
+        ? 0xFF8A6B3A
+        : (bossVariant == 2 ? 0xFF9C5A2E : 0xFFA9834E));
+    final hideDark = Color(bossVariant == 1
+        ? 0xFF5E4622
+        : (bossVariant == 2 ? 0xFF6B3A18 : 0xFF7A5C2E));
+    const edge = Color(0xFF3B2A12);
+    const gold = Color(0xFFE8C547);
+    const goldEdge = Color(0xFF8A6A12);
+    final crouch = bossPhase == 1 ? 8.0 : 0.0;
+
+    if (alpha < 1) {
+      c.saveLayer(
+          Rect.fromLTWH(_viewX - 60, groundY - 260, _viewW + 120, 320),
+          Paint()..color = Colors.white.withValues(alpha: alpha));
+    }
+    c.drawOval(
+        Rect.fromCenter(center: Offset(x, groundY + 2), width: 260, height: 22),
+        Paint()..color = const Color(0x44000000));
+
+    final bodyY = gy - 62 + crouch;
+    // the tail: a long curve dragging behind, swishing
+    final swish = math.sin(t * 2.2) * 10.0 + (bossPhase == 1 ? 16.0 : 0.0);
+    final tail = Path()
+      ..moveTo(x - dir * 70, bodyY + 6)
+      ..quadraticBezierTo(x - dir * 150, bodyY + 22 + swish,
+          x - dir * 235, bodyY - 4 + swish * 1.6)
+      ..quadraticBezierTo(x - dir * 170, bodyY + 34 + swish,
+          x - dir * 76, bodyY + 24)
+      ..close();
+    c.drawPath(tail, Paint()..color = hide);
+    c.drawPath(
+        tail,
+        Paint()
+          ..color = edge
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 4);
+    // legs: four, bent, planted
+    final legP = Paint()
+      ..color = edge
+      ..strokeWidth = 17
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final legIn = Paint()
+      ..color = hideDark
+      ..strokeWidth = 10
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    for (final fx in [-46.0, 34.0]) {
+      for (final side in [-1.0, 1.0]) {
+        final bx = x + dir * fx;
+        final kx = bx + side * 38;
+        final ky = bodyY + 34;
+        final ex = bx + side * 60;
+        final path = Path()
+          ..moveTo(bx, bodyY + 22)
+          ..lineTo(kx, ky)
+          ..lineTo(ex, gy - 2);
+        c.drawPath(path, legP);
+        c.drawPath(path, legIn);
+      }
+    }
+    // body and head
+    c.drawOval(
+        Rect.fromCenter(
+            center: Offset(x, bodyY), width: 186, height: 92 - crouch),
+        Paint()..color = hide);
+    c.drawOval(
+        Rect.fromCenter(
+            center: Offset(x, bodyY), width: 186, height: 92 - crouch),
+        Paint()
+          ..color = edge
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 4.5);
+    final hx0 = x + dir * 96;
+    final hy0 = bodyY - 8;
+    c.drawOval(Rect.fromCenter(center: Offset(hx0, hy0), width: 92, height: 62),
+        Paint()..color = hide);
+    c.drawOval(Rect.fromCenter(center: Offset(hx0, hy0), width: 92, height: 62),
+        Paint()
+          ..color = edge
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 4);
+    // jaw line and mouth
+    c.drawPath(
+        Path()
+          ..moveTo(hx0 + dir * 10, hy0 + 20)
+          ..quadraticBezierTo(hx0 + dir * 34, hy0 + 24, hx0 + dir * 44, hy0 + 10),
+        Paint()
+          ..color = edge
+          ..strokeWidth = 3.5);
+    // the spiny ridge, one spine per plate
+    for (var i = 0; i < 6; i++) {
+      final sx = x - dir * (60 - i * 26);
+      final sy = bodyY - 34 + (i < 2 ? 6 : 0);
+      final spike = Path()
+        ..moveTo(sx - 10, sy + 8)
+        ..lineTo(sx, sy - 18 - (i == 3 ? 6 : 0))
+        ..lineTo(sx + 10, sy + 8)
+        ..close();
+      c.drawPath(spike, Paint()..color = hideDark);
+      c.drawPath(
+          spike,
+          Paint()
+            ..color = edge
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.5);
+    }
+    // the eye: it goes hot when it is about to come
+    final hot = bossPhase == 1 || bossPhase == 2;
+    c.drawCircle(Offset(hx0 + dir * 16, hy0 - 8), 12,
+        Paint()..color = hot ? const Color(0xFFFF7043) : const Color(0xFFF4D03F));
+    c.drawCircle(
+        Offset(hx0 + dir * 16, hy0 - 8),
+        12,
+        Paint()
+          ..color = edge
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.5);
+    c.drawOval(
+        Rect.fromCenter(
+            center: Offset(hx0 + dir * 18, hy0 - 8), width: 5, height: 14),
+        Paint()..color = const Color(0xFF1A1008));
+    c.drawCircle(
+        Offset(hx0 + dir * 12, hy0 - 14), 2.6, Paint()..color = Colors.white70);
+    // what makes it the king: a crown, two horns, or a gold chain
+    if (!bossDown && bossVariant == 0) {
+      final crown = Path()
+        ..moveTo(hx0 - 26, hy0 - 30)
+        ..lineTo(hx0 - 26, hy0 - 48)
+        ..lineTo(hx0 - 12, hy0 - 36)
+        ..lineTo(hx0, hy0 - 56)
+        ..lineTo(hx0 + 12, hy0 - 36)
+        ..lineTo(hx0 + 26, hy0 - 48)
+        ..lineTo(hx0 + 26, hy0 - 30)
+        ..close();
+      c.drawPath(crown, Paint()..color = gold);
+      c.drawPath(
+          crown,
+          Paint()
+            ..color = goldEdge
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3);
+    } else if (!bossDown && bossVariant == 1) {
+      for (final side in [-1.0, 1.0]) {
+        final horn = Path()
+          ..moveTo(hx0 + side * 14, hy0 - 24)
+          ..quadraticBezierTo(hx0 + side * 30, hy0 - 58, hx0 + side * 8, hy0 - 72)
+          ..quadraticBezierTo(hx0 + side * 4, hy0 - 46, hx0 + side * 2, hy0 - 28)
+          ..close();
+        c.drawPath(horn, Paint()..color = gold);
+        c.drawPath(
+            horn,
+            Paint()
+              ..color = goldEdge
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 3);
+      }
+    } else if (!bossDown && bossVariant == 2) {
+      // a gold chain round the neck, where the head meets the body
+      final nx = x + dir * 44;
+      final ny = bodyY - 6;
+      c.drawArc(
+          Rect.fromCenter(center: Offset(nx, ny), width: 54, height: 54),
+          0.35,
+          2.4,
+          false,
+          Paint()
+            ..color = gold
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 5);
+      for (var i = 0; i < 3; i++) {
+        final a = 0.9 + i * 0.8;
+        c.drawCircle(Offset(nx + math.cos(a) * 27, ny + math.sin(a) * 27), 4.5,
+            Paint()..color = gold);
+      }
+    }
+    if (alpha < 1) c.restore();
+    if (bossPhase == 3 && !bossDown) {
+      final k = 0.5 + 0.5 * math.sin(bossT * 9.0);
+      _warmGlow(c, Offset(x, bodyY), 160 + k * 16, k);
+    }
+  }
+
   // ---- النخل boss: the great bat
   // It hangs above the flag and drops on him, so it is drawn around bossY
   // rather than the ground: wings, a heavy body, two ears, and a crown that

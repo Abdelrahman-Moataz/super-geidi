@@ -28,6 +28,10 @@ void main() {
     g.startLevel(app.fieldLevelCount - 1);
     await frames(tester, 10);
     expect(find.text('خلصت الحكاية'), findsNothing);
+    // the desert ends with the lizard king, and the flag only counts once it
+    // is down
+    g.bossDown = true;
+    g.bossHp = 0;
     g.hx = g.level.flagX + 10;
     await frames(tester, 200);
     expect(find.text('خلصت الحكاية'), findsOneWidget);
