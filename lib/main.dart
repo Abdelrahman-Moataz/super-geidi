@@ -4820,57 +4820,111 @@ class GeidiGame extends FlameGame {
     if (bossPhase == 1) x += math.sin(bossT * 46) * 3.5;
     if (alpha < 1) {
       c.saveLayer(
-          Rect.fromLTWH(x - 160, groundY - 200, 320, 220),
+          Rect.fromLTWH(x - 180, groundY - 240, 360, 260),
           Paint()..color = Colors.white.withValues(alpha: alpha));
     }
-    final body = Offset(x - dir * 8, groundY - 46 * squash);
-    c.drawOval(Rect.fromCenter(center: Offset(x, groundY + 1), width: 128, height: 16),
+    const shell = Color(0xFF3A3520);
+    const shellDark = Color(0xFF17150C);
+    const hornCol = Color(0xFF0E0C06);
+    final body = Offset(x - dir * 10, groundY - 54 * squash);
+    final bodyRect =
+        Rect.fromCenter(center: body, width: 140, height: 96 * squash);
+    c.drawOval(Rect.fromCenter(center: Offset(x, groundY + 1), width: 140, height: 16),
         Paint()..color = const Color(0x44000000));
-    final legP = Paint()
-      ..color = const Color(0xFF17140E)
-      ..strokeWidth = 6
+    // far legs, then the shell, then the near legs: the three layers are what
+    // make it read as something standing rather than a lump on the ground
+    final farLeg = Paint()
+      ..color = const Color(0xFF0C0A05)
+      ..strokeWidth = 5
       ..strokeCap = StrokeCap.round;
     for (var i = 0; i < 3; i++) {
-      final lx = body.dx - dir * 26 + dir * (i * 24 - 6);
-      c.drawLine(Offset(lx, body.dy + 20 * squash), Offset(lx - dir * 12, groundY - 3),
-          legP);
+      final lx = body.dx - dir * 34 + dir * (i * 26);
+      c.drawLine(Offset(lx + dir * 8, body.dy + 14 * squash),
+          Offset(lx + dir * 20, groundY - 3), farLeg);
     }
-    c.drawOval(Rect.fromCenter(center: body, width: 116, height: 80 * squash),
-        Paint()..color = const Color(0xFF34301E));
+    c.drawOval(bodyRect, Paint()..color = shell);
+    c.drawOval(
+        bodyRect.deflate(2.5),
+        Paint()
+          ..color = shellDark
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3);
+    // the shell's own light, from the sky above
     c.drawOval(
         Rect.fromCenter(
-            center: Offset(body.dx - dir * 12, body.dy - 16 * squash),
-            width: 58,
-            height: 28 * squash),
-        Paint()..color = const Color(0xFF615A38));
-    c.drawLine(Offset(body.dx - 34, body.dy - 26 * squash),
-        Offset(body.dx - 20, body.dy + 32 * squash),
+            center: Offset(body.dx - dir * 14, body.dy - 22 * squash),
+            width: 64,
+            height: 30 * squash),
+        Paint()..color = const Color(0xFF6E6640));
+    c.drawOval(
+        Rect.fromCenter(
+            center: Offset(body.dx - dir * 18, body.dy - 26 * squash),
+            width: 40,
+            height: 16 * squash),
+        Paint()..color = const Color(0xFF8C8352));
+    // wing seam
+    c.drawPath(
+        Path()
+          ..moveTo(body.dx - dir * 6, body.dy - 46 * squash)
+          ..quadraticBezierTo(body.dx - dir * 30, body.dy, body.dx - dir * 10,
+              body.dy + 46 * squash),
         Paint()
-          ..color = const Color(0xFF14110B)
-          ..strokeWidth = 4);
-    final headC = Offset(body.dx + dir * 54, body.dy - 4 * squash);
-    c.drawCircle(headC, 27 * squash, Paint()..color = const Color(0xFF2B2716));
-    final horn = Path()
-      ..moveTo(headC.dx + dir * 6, headC.dy - 16 * squash)
-      ..quadraticBezierTo(headC.dx + dir * 48, headC.dy - 30 * squash,
-          headC.dx + dir * 34, headC.dy - 70 * squash)
-      ..quadraticBezierTo(headC.dx + dir * 28, headC.dy - 42 * squash,
-          headC.dx - dir * 4, headC.dy - 20 * squash)
+          ..color = const Color(0xFF14120A)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3);
+    // head, jaw and horn at the front
+    final headC = Offset(body.dx + dir * 62, body.dy + 4 * squash);
+    c.drawCircle(headC, 31 * squash, Paint()..color = const Color(0xFF23200F));
+    c.drawCircle(
+        headC,
+        31 * squash,
+        Paint()
+          ..color = shellDark
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3);
+    final jaw = Path()
+      ..moveTo(headC.dx + dir * 18, headC.dy + 14 * squash)
+      ..lineTo(headC.dx + dir * 40, headC.dy + 10 * squash)
+      ..lineTo(headC.dx + dir * 20, headC.dy + 28 * squash)
       ..close();
-    c.drawPath(horn, Paint()..color = const Color(0xFF14110B));
-    c.drawCircle(Offset(headC.dx + dir * 10, headC.dy - 4 * squash), 6.0,
+    c.drawPath(jaw, Paint()..color = hornCol);
+    final horn = Path()
+      ..moveTo(headC.dx - dir * 10, headC.dy - 26 * squash)
+      ..quadraticBezierTo(headC.dx + dir * 58, headC.dy - 48 * squash,
+          headC.dx + dir * 42, headC.dy - 98 * squash)
+      ..quadraticBezierTo(headC.dx + dir * 30, headC.dy - 54 * squash,
+          headC.dx - dir * 30, headC.dy - 4 * squash)
+      ..close();
+    c.drawPath(horn, Paint()..color = hornCol);
+    c.drawPath(
+        horn,
+        Paint()
+          ..color = const Color(0xFF4A4430)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2);
+    c.drawCircle(Offset(headC.dx + dir * 12, headC.dy - 2 * squash), 8.0,
         Paint()..color = Colors.white);
-    c.drawCircle(Offset(headC.dx + dir * 12, headC.dy - 4 * squash), 2.8,
-        Paint()..color = const Color(0xFF14110C));
+    c.drawCircle(Offset(headC.dx + dir * 15, headC.dy - 2 * squash), 3.6,
+        Paint()..color = const Color(0xFF0E0C06));
+    final nearLeg = Paint()
+      ..color = const Color(0xFF0E0C06)
+      ..strokeWidth = 7
+      ..strokeCap = StrokeCap.round;
+    for (var i = 0; i < 2; i++) {
+      final lx = body.dx + dir * (6 + i * 30);
+      c.drawLine(Offset(lx, body.dy + 30 * squash),
+          Offset(lx + dir * 10, groundY - 2), nearLeg);
+    }
     // the fight is readable: one pip per hit left, over its head
     for (var i = 0; i < bossMaxHp; i++) {
-      final px = x - (bossMaxHp - 1) * 11.0 + i * 22.0;
-      c.drawCircle(Offset(px, groundY - 108),
-          i < bossHp ? 5.5 : 3.5,
-          Paint()..color = i < bossHp ? const Color(0xFFE8C25A) : const Color(0x55FFFFFF));
+      final px = x - (bossMaxHp - 1) * 13.0 + i * 26.0;
+      c.drawCircle(Offset(px, groundY - 132), 9.5,
+          Paint()..color = const Color(0xCC14110B));
+      c.drawCircle(Offset(px, groundY - 132), i < bossHp ? 6.5 : 4.0,
+          Paint()..color = i < bossHp ? const Color(0xFFE8C25A) : const Color(0x66FFFFFF));
     }
     if (bossFlash > 0) {
-      c.drawOval(Rect.fromCenter(center: body, width: 116, height: 80 * squash),
+      c.drawOval(bodyRect,
           Paint()..color = Colors.white.withValues(alpha: bossFlash * 1.4));
     }
     if (alpha < 1) c.restore();
