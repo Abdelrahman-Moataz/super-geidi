@@ -1998,6 +1998,11 @@ class Level {
   final List<Offset> coins = [];
   final List<Offset> crates = [];
   final List<int> crateKind = [];
+  // Mario's blocks, standing in the air: kind 0 a question block with a coin in
+  // it, 1 a question block with an item, 2 a brick that breaks. Bumped from
+  // below, they give up what they hold and then go quiet.
+  final List<Offset> blocks = [];
+  final List<int> blockKind = [];
   final List<Offset> insects = [];
   final List<int> insectKind = []; // 0 walks him down, 1 hops, 2 flies
   // things standing in the field that he has to get past: [x, width, height,
@@ -2195,6 +2200,16 @@ Level buildLevel(int index, [int land = 0]) {
       ]);
       lv.crates.addAll([const Offset(250, 410), const Offset(1300, 410)]);
       lv.crateKind.addAll([0, 1]);
+      // a Mario row: brick, coin, mushroom, brick
+      lv.blocks.addAll([
+        const Offset(1700, 430),
+        const Offset(1766, 430),
+        const Offset(1832, 430),
+        const Offset(1898, 430),
+        const Offset(1180, 430),
+        const Offset(1246, 430),
+      ]);
+      lv.blockKind.addAll([2, 1, 0, 2, 0, 2]);
       lv.insects.addAll([
         const Offset(700, 542),
         const Offset(1450, 542),
@@ -2230,6 +2245,14 @@ Level buildLevel(int index, [int land = 0]) {
       ]);
       lv.crates.addAll([const Offset(200, 410), const Offset(960, 270)]);
       lv.crateKind.addAll([1, 2]);
+      lv.blocks.addAll([
+        const Offset(880, 420),
+        const Offset(946, 420),
+        const Offset(1012, 420),
+        const Offset(1560, 420),
+        const Offset(1626, 420),
+      ]);
+      lv.blockKind.addAll([2, 0, 1, 0, 2]);
       lv.insects.addAll([
         const Offset(600, 542),
         const Offset(1000, 542),
@@ -2267,6 +2290,15 @@ Level buildLevel(int index, [int land = 0]) {
       lv.crates.addAll(
           [const Offset(250, 410), const Offset(1000, 220), const Offset(1700, 410)]);
       lv.crateKind.addAll([2, 3, 0]);
+      lv.blocks.addAll([
+        const Offset(700, 420),
+        const Offset(766, 420),
+        const Offset(832, 420),
+        const Offset(898, 420),
+        const Offset(1840, 420),
+        const Offset(1906, 420),
+      ]);
+      lv.blockKind.addAll([2, 0, 1, 2, 0, 2]);
       lv.insects.addAll([
         const Offset(600, 542),
         const Offset(900, 542),
@@ -2987,6 +3019,13 @@ const List<CharSpec> cast = [
       hair: Color(0xFFB9B0A2), ab: 'بداية قوية', startPower: 1),
 ];
 
+// A thrown fireball: it flies level, and whatever it touches is done.
+class _Shot {
+  double x, y, vx;
+  bool dead = false;
+  _Shot(this.x, this.y, this.vx);
+}
+
 class _Pickup {
   double x, y, vy;
   final int kind;
@@ -3030,6 +3069,14 @@ class GeidiGame extends FlameGame {
   bool onGround = false, facingRight = true, frozen = false;
   double swing = 0, swingCd = 0, coyote = 0, jumpBuf = 0, invuln = 0;
   int hearts = 3, straw = 0;
+  // Mario's damage model: big and small. A hit while big only shrinks him; a
+  // hit while small costs a life.
+  bool big = false;
+  bool flower = false; // he can throw while he wears it
+  int lives = 3;
+  double checkpointX = 120;
+  final Set<int> blockUsed = {};
+  final Map<int, double> blockBump = {};
 
   // ---------------------------------------------------------------- the boss
   // The land's own fight, standing between him and the flag.
@@ -3075,6 +3122,8 @@ class GeidiGame extends FlameGame {
   }
 
   bool left = false, right = false, jumpHeld = false, attackHeld = false;
+  // Mario's B button: held, it takes him from a walk to a run
+  bool runHeld = false;
   // ?ctl=old keeps the snap controls so he can feel the difference in one
   // session; the ramp is the default
   bool oldControls = false;
@@ -3090,6 +3139,7 @@ class GeidiGame extends FlameGame {
   final Set<int> opened = {};
   final Map<int, double> crateHit = {};
   final List<_Pickup> pickups = [];
+  final List<_Shot> shots = [];
   int powerKind = -1;
   double powerT = 0;
   // what the last power-up does, said in his words for a moment after he takes it
@@ -3141,6 +3191,13 @@ class GeidiGame extends FlameGame {
   // it noticed him: time left frozen and looking at him; then it keeps clear
   final Map<int, double> insAlert = {};
   final Map<int, double> insCalm = {};
+  // how far above the ground and off to the side the update put each bug this
+  // step: the draw reads these instead of recomputing its own wobble, which is
+  // how a bug used to be drawn somewhere it could not hurt
+  final Map<int, double> insLift = {};
+  final Map<int, double> insWobX = {};
+  // a stomped bug is flattened for a moment before it goes
+  final Map<int, double> insSquash = {};
 
   bool _autoWalk = false;
   bool paused = false;
@@ -3570,14 +3627,18 @@ class GeidiGame extends FlameGame {
     // gap between the pair, a margin to the screen edge, and room above the
     // button for its word, which sits between the button and the bottom of the
     // tray rather than under the screen edge.
-    const gap = 10.0, edge = 10.0;
-    var r = math.min(band * (portrait ? 0.30 : 0.28),
-        (sz.width / 2 - 2 * edge - gap) / 4);
-    r = r.clamp(19.0, 50.0);
+    const gap = 8.0, edge = 8.0;
+    // three buttons now (run, swing, jump), so each is a little smaller: the
+    // pair used to take four radii of the half screen, three take six
+    var r = math.min(band * (portrait ? 0.26 : 0.24),
+        (sz.width / 2 - 2 * edge - 2 * gap) / 6);
+    r = r.clamp(17.0, 44.0);
     final cy = trayTop + band * (portrait ? 0.34 : 0.36);
     final x1 = edge + r;
     final x2 = edge + 3 * r + gap;
+    final x3 = edge + 5 * r + 2 * gap;
     return [
+      _Btn(Offset(sz.width - x3, cy), r, _IconKind.run),
       _Btn(Offset(sz.width - x2, cy), r, _IconKind.hoe),
       _Btn(Offset(sz.width - x1, cy), r, _IconKind.jump),
     ];
@@ -3602,7 +3663,7 @@ class GeidiGame extends FlameGame {
   // a thumb that drifted a few pixels out of the tray dropped the input to zero
   // and he stopped dead, which is what made the controls feel wrong.
   void onPointer(Map<int, Offset> points, bool isDown) {
-    left = right = jumpHeld = attackHeld = false;
+    left = right = jumpHeld = attackHeld = runHeld = false;
     analog = 0;
     stickKnob = Offset.zero;
     final sz = size.toSize();
@@ -3613,8 +3674,13 @@ class GeidiGame extends FlameGame {
       return;
     }
     if (dead) {
-      // down: a tap anywhere starts the level again
-      if (isDown) startLevel(levelIndex);
+      // down: a tap anywhere starts him again, at the checkpoint while he still
+      // has a life left
+      if (isDown) {
+        final back = lives > 0 ? checkpointX : 120.0;
+        if (lives <= 0) lives = 3;
+        startLevel(levelIndex, at: back);
+      }
       return;
     }
     final (_, sr) = _stick(sz);
@@ -3654,6 +3720,9 @@ class GeidiGame extends FlameGame {
               break;
             case _IconKind.jump:
               jumpHeld = true;
+              break;
+            case _IconKind.run:
+              runHeld = true;
               break;
           }
         }
@@ -4080,7 +4149,11 @@ class GeidiGame extends FlameGame {
     final bool cane = powerKind == 2 && powerT > 0;
     final bool beans = powerKind == 1 && powerT > 0;
     final bool magnet = powerKind == 3 && powerT > 0;
-    final speed = (honey ? 480.0 : 320.0) * me.speedMul;
+    // a walk and a run, the way Mario has them: the stick sets a direction and
+    // the run button decides how fast he is allowed to go
+    final walkSpeed = 280.0 * me.speedMul;
+    final runSpeed = 465.0 * me.speedMul;
+    final speed = (runHeld ? runSpeed : walkSpeed) * (honey ? 1.25 : 1.0);
     if (_autoWalk) {
       right = true;
       // hop continuously so the capture clears the canals instead of falling in
@@ -4097,21 +4170,27 @@ class GeidiGame extends FlameGame {
     if (oldControls) {
       vx = targetVx;
     } else {
-      // a body, not a cursor: ~0.15 s to top speed on the ground, ~0.11 s to
-      // stop, and near instant in the air so a jump stays under his thumb
-      final accel = onGround ? 2100.0 : 9000.0;
-      final decel = onGround ? 2900.0 : 9000.0;
+      // Momentum, not a cursor: he leans into a run over about half a second,
+      // skids when he turns against it, and keeps most of his speed in the air.
+      final accel = onGround ? 900.0 : 620.0;
+      final decel = onGround ? 1400.0 : 420.0;
+      final skid = onGround ? 1900.0 : 620.0;
+      final turning = targetVx.abs() > 1 && vx.abs() > 1 &&
+          targetVx.sign != vx.sign;
+      final rate = turning ? skid : (targetVx.abs() < 1 ? decel : accel);
       if (targetVx.abs() < 1) {
-        if (vx.abs() <= decel * dt) {
+        if (vx.abs() <= rate * dt) {
           vx = 0;
         } else {
-          vx -= vx.sign * decel * dt;
+          vx -= vx.sign * rate * dt;
         }
-      } else if ((targetVx - vx).abs() <= accel * dt) {
+      } else if ((targetVx - vx).abs() <= rate * dt) {
         vx = targetVx;
       } else {
-        vx += (targetVx - vx).sign * accel * dt;
+        vx += (targetVx - vx).sign * rate * dt;
       }
+      // he cannot outrun his own top speed, even coming out of a skid
+      vx = vx.clamp(-speed, speed);
     }
     // obstacles: solid from the ground up, so he has to go over them. Low
     // enough that a jump clears them, and never placed across a canal, so they
@@ -4142,7 +4221,11 @@ class GeidiGame extends FlameGame {
     if (onGround) coyote = 0.1; else if (coyote > 0) coyote -= dt;
     if (jumpHeld && !prevJump) jumpBuf = 0.12; else if (jumpBuf > 0) jumpBuf -= dt;
     if (jumpBuf > 0 && coyote > 0) {
-      vy = (cane ? -960 : -780) * me.jumpMul;
+      // a running jump goes higher, the way it does in Mario
+      final running = vx.abs() > 360;
+      var jv = running ? -930.0 : -745.0;
+      if (cane) jv *= 1.22;
+      vy = jv * me.jumpMul;
       onGround = false;
       coyote = 0;
       jumpBuf = 0;
@@ -4150,14 +4233,22 @@ class GeidiGame extends FlameGame {
       _say('voice_jump');
     }
     if (attackHeld && !prevAttack && swingCd <= 0) {
-      swing = 0.34;
-      swingCd = beans ? 0.26 : 0.5;
-      _play('hoe');
-      _say('voice_attack');
+      if (flower) {
+        // the flower throws instead of swinging
+        shots.add(_Shot(hx + (facingRight ? 26 : -26), hy - 42,
+            facingRight ? 640.0 : -640.0));
+        swingCd = 0.30;
+        _play('hoe', 0.55);
+      } else {
+        swing = 0.34;
+        swingCd = beans ? 0.26 : 0.5;
+        _play('hoe');
+        _say('voice_attack');
+      }
     }
     // let go of jump while he is still rising and the jump is cut short, so a
     // tap hops and a hold goes full height
-    if (!jumpHeld && prevJump && vy < 0) vy *= 0.34;
+    if (!jumpHeld && prevJump && vy < 0) vy *= 0.42;
     prevJump = jumpHeld;
     prevAttack = attackHeld;
 
@@ -4167,7 +4258,9 @@ class GeidiGame extends FlameGame {
     // the ground that history is gone
     final prevHy = hy;
     // the way down is quicker than the way up: the arc has a peak he can aim at
-    vy += (vy < 0 ? 2200.0 : 3960.0) * dt;
+    // lighter than it was: 1400 up and 2100 down gives him Mario's floaty
+    // rise and a quick fall, where the old 2200/3960 cut the jump short
+    vy += (vy < 0 ? 1400.0 : 2100.0) * dt;
     hy += vy * dt;
     final wasOnGround = onGround;
     final fallVy = vy;
@@ -4189,6 +4282,36 @@ class GeidiGame extends FlameGame {
         onGround = true;
       }
     }
+    // Mario's blocks: solid on every side. He lands on top of them, his head
+    // bumps them from below, and a bumped one hands over its coin or its item.
+    for (var i = 0; i < level.blocks.length; i++) {
+      if (blockUsed.contains(i) && level.blockKind[i] == 2) continue;
+      final b = level.blocks[i];
+      const half = 31.0;
+      final top = b.dy - half, bottom = b.dy + half;
+      final left = b.dx - half, right = b.dx + half;
+      if (hx + 15 <= left || hx - 15 >= right) continue;
+      // standing on it
+      if (vy >= 0 && hy >= top && hy - vy * dt <= top + 22) {
+        hy = top;
+        vy = 0;
+        onGround = true;
+        continue;
+      }
+      // his head into it
+      if (vy < 0 && hy - 78 <= bottom + 2 && hy - 78 - vy * dt >= bottom - 18) {
+        hy = bottom + 78;
+        vy = 40;
+        _bumpBlock(i);
+        continue;
+      }
+      // and he cannot walk through the side of one
+      if (hy - 78 < bottom - 4 && hy > top + 6) {
+        hx = hx < b.dx ? left - 15 : right + 15;
+        vx = 0;
+      }
+    }
+
     // land 2: the planks. Each one takes his weight, sags and cracks for
     // _plankGive seconds, then drops him in; it comes back after _plankBack so a
     // crossing he got wrong can be walked again instead of ending the run.
@@ -4247,6 +4370,8 @@ class GeidiGame extends FlameGame {
         !overWater &&
         level.water.every((w) => hx < w[0] - 90 || hx > w[1] + 90)) {
       lastSafeX = hx;
+      // half way through the level is the checkpoint he comes back to
+      if (hx > level.endX * 0.5) checkpointX = hx;
     }
     if (overWater && splashCd <= 0) {
       if (hy > groundY + 24 && vy > 0) {
@@ -4329,6 +4454,14 @@ class GeidiGame extends FlameGame {
         _play('stomp');
       }
     }
+    for (final k in blockBump.keys.toList()) {
+      final v = blockBump[k]! - dt;
+      if (v <= 0) {
+        blockBump.remove(k);
+      } else {
+        blockBump[k] = v;
+      }
+    }
     for (final k in crateHit.keys.toList()) {
       final v = crateHit[k]! - dt;
       if (v <= 0) {
@@ -4337,6 +4470,27 @@ class GeidiGame extends FlameGame {
         crateHit[k] = v;
       }
     }
+
+    // thrown fireballs
+    for (final sh in shots) {
+      sh.x += sh.vx * dt;
+      if (sh.x < camX - 200 || sh.x > camX + designW + 400) sh.dead = true;
+      for (var i = 0; i < level.insects.length; i++) {
+        if (killed.contains(i)) continue;
+        final b = level.insects[i];
+        final bx = b.dx + (insOff[i] ?? 0.0);
+        final by = b.dy - (insLift[i] ?? 0.0);
+        if ((Offset(sh.x, sh.y) - Offset(bx, by)).distance < 44) {
+          killed.add(i);
+          insSquash[i] = 0.30;
+          sh.dead = true;
+          _sparkle(Offset(sh.x, sh.y));
+          _play('stomp');
+          break;
+        }
+      }
+    }
+    shots.removeWhere((sh) => sh.dead);
 
     // power-ups: fall out of the crate, land, and are picked up on touch
     for (final pk in pickups) {
@@ -4347,6 +4501,27 @@ class GeidiGame extends FlameGame {
         pk.vy = 0;
       }
       if ((Offset(pk.x, pk.y) - Offset(hx, hy - 34)).distance < 54) {
+        if (pk.kind == 4) {
+          // the mushroom: he grows, and stays grown until something hits him
+          big = true;
+          tipText = 'كبرت';
+          pk.dead = true;
+          _sparkle(Offset(pk.x, pk.y));
+          _play('win');
+          haptics.buzz(30);
+          continue;
+        }
+        if (pk.kind == 5) {
+          // the flower: he can throw
+          flower = true;
+          big = true;
+          tipText = 'بقيت تقدر ترمي';
+          pk.dead = true;
+          _sparkle(Offset(pk.x, pk.y));
+          _play('win');
+          haptics.buzz(30);
+          continue;
+        }
         powerKind = pk.kind;
         powerT = 12;
         tipText = _pwWhat(pk.kind);
@@ -4416,7 +4591,11 @@ class GeidiGame extends FlameGame {
 
     // insects
     for (var i = 0; i < level.insects.length; i++) {
-      if (killed.contains(i)) continue;
+      if (killed.contains(i)) {
+        final q = insSquash[i] ?? 0.0;
+        if (q > 0) insSquash[i] = math.max(0.0, q - dt);
+        continue;
+      }
       // A patrol, not a hunt: every bug paces its own stretch of field and
       // turns at the ends of it. Each kind moves its own way - a crawler walks,
       // a hopper hops and rests, a flyer hovers and drifts - and each faces the
@@ -4447,25 +4626,23 @@ class GeidiGame extends FlameGame {
 
       var speed = cruise;
 
-      // Noticing him: it freezes, looks his way, then scuttles off the other
-      // way and keeps clear for a moment. It never charges and never leaves
-      // its own stretch, so the field stays fair to cross.
-      if (kind != 2) {
-        if (calm > 0) calm = math.max(0.0, calm - dt);
-        if (alert > 0) {
-          alert = math.max(0.0, alert - dt);
-          speed = 0.0;
-          dir = hx < here ? -1.0 : 1.0;
-          insDir[i] = dir;
-          if (alert == 0) {
-            dir = hx < here ? 1.0 : -1.0;
-            insDir[i] = dir;
-            calm = 1.2;
-            turn = 0.0;
-          }
-        } else if (calm == 0 && turn <= 0 && gap < 132 && below < 74) {
-          alert = 0.30 + seed * 0.22;
-        }
+      // Mario's rule: a walking bug comes at him once he is near. It still
+      // keeps its own pace and its own clock, so two of them never march in
+      // step, and it still turns at the end of its ground instead of walking
+      // off it. Flyers keep hovering and never chase.
+      alert = 0.0;
+      calm = 0.0;
+      if (kind != 2 && gap < 320 && below < 96) {
+        final want = hx < here ? -1.0 : 1.0;
+        if (want != dir && turn <= 0) turn = 1.0;
+        insDir[i] = want;
+      }
+      // no ground ahead, or a canal: turn at the edge rather than walk off it
+      if (kind != 2 && turn <= 0) {
+        final ahead = here + dir * 30.0;
+        final solid = level.ground.any((g) => ahead > g[0] && ahead < g[1]);
+        final wet = level.water.any((w) => ahead > w[0] - 20 && ahead < w[1] + 20);
+        if (!solid || wet) turn = 1.0;
       }
 
       // turning: it slows to a stop, swings round at the halfway mark, and
@@ -4585,6 +4762,8 @@ class GeidiGame extends FlameGame {
         // a walking bug's body rises a little on each step
         iy -= (math.sin(anim * 7.0 + i) * 1.6).abs();
       }
+      insLift[i] = home.dy - iy;
+      insWobX[i] = wob;
       final ins = Offset(ix, iy);
       final hero = Offset(hx, hy - 34);
       final d = (ins - hero).distance;
@@ -4597,6 +4776,7 @@ class GeidiGame extends FlameGame {
         final fromAbove = fallVy > 60 && prevHy <= iy + 8;
         if (fromAbove) {
           killed.add(i);
+          insSquash[i] = 0.30;
           vy = -420;
           onGround = false;
           hitStop = 0.07;
@@ -4682,6 +4862,16 @@ class GeidiGame extends FlameGame {
 
   void _hurt() {
     if (invuln > 0 || dead) return;
+    hearts = 1;
+    if (big) {
+      // Mario's rule: the first hit only takes the size off him
+      big = false;
+      flower = false;
+      invuln = 1.6;
+      _play('hurt');
+      haptics.buzz(60);
+      return;
+    }
     hearts--;
     invuln = 1.2;
     _play('hurt');
@@ -4691,16 +4881,47 @@ class GeidiGame extends FlameGame {
     var nx = hx + (facingRight ? -72.0 : 72.0);
     if (level.water.any((w) => nx > w[0] - 8 && nx < w[1] + 8)) nx = hx;
     hx = math.max(26.0, nx);
-    if (hearts <= 0) {
-      dead = true;
-      vx = 0;
-      vy = 0;
-      analog = 0;
-      stickKnob = Offset.zero;
-      banner = 'خلصت';
-      bannerT = 0;
-      invuln = 0; // the death frame is drawn normally, not mid-flash
-      haptics.buzz(140);
+    // a life, the way Mario counts them: he comes back at the checkpoint if he
+    // has one left, and only the last one ends the run
+    lives--;
+    dead = true;
+    vx = 0;
+    vy = 0;
+    analog = 0;
+    stickKnob = Offset.zero;
+    banner = lives > 0 ? 'خسرت قلب' : 'خلصت';
+    bannerT = 0;
+    invuln = 0; // the death frame is drawn normally, not mid-flash
+    haptics.buzz(140);
+  }
+
+  // A bumped block gives up what it holds, then stays quiet. A brick breaks
+  // and is gone. This is Mario's rule, wearing our field.
+  void _bumpBlock(int i) {
+    if (i < 0 || i >= level.blocks.length) return;
+    final b = level.blocks[i];
+    blockBump[i] = 0.26;
+    if (blockUsed.contains(i)) {
+      _play('hoe', 0.2);
+      return;
+    }
+    final kind = level.blockKind[i];
+    if (kind == 2) {
+      blockUsed.add(i);
+      _splinters(b.dx, b.dy, facingRight ? 1.0 : -1.0);
+      _play('stomp', 0.3);
+      return;
+    }
+    blockUsed.add(i);
+    if (kind == 0) {
+      straw += 1;
+      Save.write(straw: straw);
+      _sparkle(Offset(b.dx, b.dy - 46));
+      _play('straw');
+      _say('voice_straw');
+    } else {
+      pickups.add(_Pickup(b.dx, b.dy - 52, -320, 4));
+      _play('win', 0.4);
     }
   }
 
@@ -4726,13 +4947,14 @@ class GeidiGame extends FlameGame {
     pickups.add(_Pickup(level.crates[i].dx, level.crates[i].dy - 46, -320, level.crateKind[i]));
   }
 
-  void startLevel(int index) {
+  void startLevel(int index, {double? at}) {
     stopAllAudio();
     levelIndex = index.clamp(0, fieldLevelCount - 1);
     level = buildLevel(levelIndex, land);
-    hx = 120;
+    hx = at ?? 120;
     hy = groundY;
-    lastSafeX = 120;
+    lastSafeX = hx;
+    checkpointX = hx;
     vx = 0;
     vy = 0;
     hearts = me.hearts;
@@ -4741,6 +4963,7 @@ class GeidiGame extends FlameGame {
     opened.clear();
     crateHit.clear();
     pickups.clear();
+    shots.clear();
     plankAge.clear();
     plankGone.clear();
     powerKind = me.startPower;
@@ -5104,6 +5327,70 @@ class GeidiGame extends FlameGame {
       }
     }
 
+    // Mario's blocks: gold question blocks and breakable bricks
+    for (var i = 0; i < level.blocks.length; i++) {
+      final b = level.blocks[i];
+      if (b.dx < camX - 100 || b.dx > camX + designW + 100) continue;
+      final kind = level.blockKind[i];
+      if (kind == 2 && blockUsed.contains(i)) continue;
+      final used = blockUsed.contains(i);
+      final bump = blockBump[i] ?? 0.0;
+      final lift = bump > 0 ? -math.sin((1 - bump / 0.26) * math.pi) * 12 : 0.0;
+      final r = Rect.fromCenter(
+          center: Offset(b.dx, b.dy + lift), width: 62, height: 62);
+      if (kind == 2) {
+        // a brick: two courses, four bricks a course, mortar between
+        c.drawRect(r, Paint()..color = const Color(0xFFB4552F));
+        final mortar = Paint()
+          ..color = const Color(0xFF6E3018)
+          ..strokeWidth = 3;
+        for (final y in [r.top + 15.5, r.top + 31, r.top + 46.5]) {
+          c.drawLine(Offset(r.left, y), Offset(r.right, y), mortar);
+        }
+        for (final off in [0.0, 15.5]) {
+          for (var k = 0; k < 2; k++) {
+            final x = r.left + off + k * 31;
+            c.drawLine(Offset(x, r.top + (off == 0 ? 0 : 15.5)),
+                Offset(x, r.top + (off == 0 ? 15.5 : 31)), mortar);
+            c.drawLine(Offset(x, r.top + (off == 0 ? 31 : 46.5)),
+                Offset(x, r.top + (off == 0 ? 46.5 : 62)), mortar);
+          }
+        }
+        c.drawRect(r,
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 3
+              ..color = const Color(0xFF6E3018));
+      } else {
+        final face = used
+            ? const Color(0xFF8A6A3A)
+            : const Color(0xFFE8B23C);
+        c.drawRRect(
+            RRect.fromRectAndRadius(r, const Radius.circular(7)),
+            Paint()..color = face);
+        c.drawRRect(
+            RRect.fromRectAndRadius(r.deflate(6), const Radius.circular(5)),
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 3
+              ..color = used ? const Color(0xFF6B4F2A) : const Color(0xFFB07C1E));
+        if (!used) {
+          // the ? on a question block
+          final tp = TextPainter(
+              text: const TextSpan(
+                  text: '؟',
+                  style: TextStyle(
+                      fontFamily: 'Cairo',
+                      fontSize: 34,
+                      fontWeight: FontWeight.w800,
+                      color: Color(0xFF5A3A08))),
+              textDirection: TextDirection.rtl)
+            ..layout();
+          tp.paint(c, Offset(r.center.dx - tp.width / 2, r.center.dy - tp.height / 2));
+        }
+      }
+    }
+
     // crates
     for (var i = 0; i < level.crates.length; i++) {
       final cr = level.crates[i];
@@ -5178,6 +5465,16 @@ class GeidiGame extends FlameGame {
                 ..color = const Color(0xFFFFE7A8).withValues(alpha: (sh * 1.6).clamp(0.0, 1.0)));
         }
       }
+    }
+
+    // thrown fireballs
+    for (final sh in shots) {
+      c.drawCircle(Offset(sh.x, sh.y), 15,
+          Paint()..color = const Color(0x66FF8A3D));
+      c.drawCircle(Offset(sh.x, sh.y), 9,
+          Paint()..color = const Color(0xFFFFC24A));
+      c.drawCircle(Offset(sh.x, sh.y), 4.5,
+          Paint()..color = const Color(0xFFFFF3D2));
     }
 
     // power-up pickups
@@ -5372,29 +5669,26 @@ class GeidiGame extends FlameGame {
 
     // insects
     for (var i = 0; i < level.insects.length; i++) {
-      if (killed.contains(i)) continue;
+      if (killed.contains(i) && (insSquash[i] ?? 0.0) <= 0) continue;
       final kind = i < level.insectKind.length ? level.insectKind[i] : 0;
-      // the same numbers the update used, so the bug is drawn exactly where it
-      // was stepped: no second, different wobble here
+      // the numbers the update stepped it with, not a second copy of the
+      // wobble: the bug is drawn exactly where it can hurt him
       final dir = insDir[i] ?? 1.0;
       final anim = insAnim[i] ?? t;
-      final wob = kind == 2 ? math.sin(t * 0.9 + i) * 10.0 : 0.0;
-      final ix = level.insects[i].dx + wob + (insOff[i] ?? 0.0);
-      double iy = level.insects[i].dy;
-      if (kind == 1) {
-        final hop = insHop[i] ?? 0.0;
-        final inHop = hop % 0.62;
-        if (inHop <= 0.42) {
-          iy -= math.sin((inHop / 0.42) * math.pi) * 30.0;
-        }
-      } else if (kind == 2) {
-        iy -= 84.0 + math.sin(anim * 1.6 + i) * 9.0;
-      } else {
-        iy -= (math.sin(anim * 7.0 + i) * 1.6).abs();
-      }
+      final ix = level.insects[i].dx +
+          (insWobX[i] ?? 0.0) +
+          (insOff[i] ?? 0.0);
+      final iy = level.insects[i].dy - (insLift[i] ?? 0.0);
+      final squashed = (insSquash[i] ?? 0.0) > 0.0;
       // face the way it is going: the whole bug is mirrored about its own
       // middle, so every leg and wing it already has points the right way
       c.save();
+      if (squashed) {
+        // a stomped bug is pressed flat into the ground for a beat
+        c.translate(ix, level.insects[i].dy + 6);
+        c.scale(1.35, 0.30);
+        c.translate(-ix, -(level.insects[i].dy + 6));
+      }
       if (dir < 0) {
         c.translate(ix, 0);
         c.scale(-1, 1);
@@ -7637,7 +7931,21 @@ class GeidiGame extends FlameGame {
     _drawHeroNow(c);
   }
 
-  void _drawHeroNow(Canvas c) => drawHeroStyle(c,
+  void _drawHeroNow(Canvas c) {
+    if (!big) {
+      _drawHeroBase(c);
+      return;
+    }
+    // grown: the same hero, drawn a size bigger from his feet up
+    c.save();
+    c.translate(hx, hy);
+    c.scale(1.16, 1.26);
+    c.translate(-hx, -hy);
+    _drawHeroBase(c);
+    c.restore();
+  }
+
+  void _drawHeroBase(Canvas c) => drawHeroStyle(c,
         me: me,
         at: Offset(hx, hy),
         t: t,
@@ -7721,9 +8029,10 @@ class GeidiGame extends FlameGame {
           tuft);
     }
 
-    // hearts, top-left of the game view: drawn as hearts, filled or empty
-    for (var i = 0; i < me.hearts; i++) {
-      final filled = i < hearts;
+    // the lives, top-left of the game view, drawn as hearts. The row is three
+    // wide because that is how many he starts with.
+    for (var i = 0; i < 3; i++) {
+      final filled = i < lives;
       final ctr = Offset(72 + i * 40, 28 + insetTop);
       final path = _heartPath(ctr, 15);
       if (filled) {
@@ -7827,6 +8136,22 @@ class GeidiGame extends FlameGame {
             ..lineTo(b.c.dx - rr * 0.40, b.c.dy + rr * 0.04)
             ..close(), icon);
           break;
+        case _IconKind.run:
+          final chev = Paint()
+            ..color = const Color(0xFFFFF3D2)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = rr * 0.17
+            ..strokeCap = StrokeCap.round
+            ..strokeJoin = StrokeJoin.round;
+          for (final dx in [-rr * 0.22, rr * 0.14]) {
+            c.drawPath(
+                Path()
+                  ..moveTo(b.c.dx + dx - rr * 0.10, b.c.dy - rr * 0.34)
+                  ..lineTo(b.c.dx + dx + rr * 0.22, b.c.dy)
+                  ..lineTo(b.c.dx + dx - rr * 0.10, b.c.dy + rr * 0.34),
+                chev);
+          }
+          break;
         case _IconKind.hoe:
           final stick = Paint()
             ..color = const Color(0xFFC79A5B)
@@ -7914,9 +8239,12 @@ class GeidiGame extends FlameGame {
         Color(0xFF9A6A3A), // beans
         Color(0xFF4FA24A), // cane
         Color(0xFF3D7FD6), // magnet
+        Color(0xFFE2574C), // mushroom
+        Color(0xFFF2A03D), // flower
       ][k];
 
-  static String _pwName(int k) => const ['عسل', 'فول', 'قصب', 'مغناطيس'][k];
+  static String _pwName(int k) =>
+      const ['عسل', 'فول', 'قصب', 'مغناطيس', 'مشروم', 'زهرة'][k];
 
   // one short line each: what the thing in the crate actually does to him
   static String _pwWhat(int k) => const [
@@ -7924,6 +8252,8 @@ class GeidiGame extends FlameGame {
         'فول: شطبة أوسع',
         'قصب: نطة أعلى',
         'مغناطيس: بيشد القش',
+        'مشروم: كبرت',
+        'زهرة: بقت تقدر ترمي',
       ][k];
 
   static void _pwIcon(Canvas c, int k, Offset o) {
@@ -7941,6 +8271,21 @@ class GeidiGame extends FlameGame {
       case 2: // sugar cane
         c.drawRect(Rect.fromCenter(center: o, width: 7, height: 22), ink);
         c.drawRect(Rect.fromCenter(center: o.translate(0, -3), width: 13, height: 3), ink);
+        break;
+      case 4: // mushroom: a cap with spots on a stalk
+        c.drawArc(Rect.fromCircle(center: o.translate(0, -2), radius: 11),
+            math.pi, math.pi, true, ink);
+        c.drawRect(Rect.fromCenter(center: o.translate(0, 7), width: 11, height: 10), ink);
+        c.drawCircle(o.translate(-5, -6), 2.2, Paint()..color = const Color(0xFFFFF3D2));
+        c.drawCircle(o.translate(5, -6), 2.2, Paint()..color = const Color(0xFFFFF3D2));
+        break;
+      case 5: // flower: petals round a dark middle
+        for (var k = 0; k < 6; k++) {
+          final a = k * math.pi / 3;
+          c.drawCircle(
+              o.translate(math.cos(a) * 8, math.sin(a) * 8), 5.2, ink);
+        }
+        c.drawCircle(o, 5, Paint()..color = const Color(0xFFFFF3D2));
         break;
       default: // horseshoe magnet
         c.drawArc(Rect.fromCircle(center: o, radius: 9), math.pi, math.pi,
@@ -8014,7 +8359,7 @@ class GeidiGame extends FlameGame {
   }
 }
 
-enum _IconKind { hoe, jump }
+enum _IconKind { hoe, jump, run }
 
 class _Btn {
   final Offset c;
@@ -8024,6 +8369,7 @@ class _Btn {
   String get caption => switch (kind) {
         _IconKind.hoe => 'شوطة',
         _IconKind.jump => 'اقفز',
+        _IconKind.run => 'اجري',
       };
 }
 
