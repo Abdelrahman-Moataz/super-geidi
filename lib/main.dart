@@ -3667,7 +3667,7 @@ class GeidiGame extends FlameGame {
       // spreading is the tell, and it always comes from above, so the way out
       // is to keep moving rather than to stand and swing.
       bossFace = hx < bossX ? -1 : 1;
-      final high = groundY - 210.0;
+      final high = groundY - 140.0;
       switch (bossPhase) {
         case 0: // hanging, wings folded
           bossVx = 0;
@@ -6256,7 +6256,7 @@ class GeidiGame extends FlameGame {
   // says this is the end of the land.
   void _drawNakhlBoss(Canvas c) {
     final x = bossX;
-    final y = bossY == 0 ? groundY - 210.0 : bossY;
+    final y = bossY == 0 ? groundY - 140.0 : bossY;
     final down = bossDown ? (bossDownT / 1.6).clamp(0.0, 1.0) : 0.0;
     final alpha = bossDown ? 1.0 - down * 0.85 : 1.0;
     final body = Color(bossVariant == 1
@@ -6446,18 +6446,28 @@ class GeidiGame extends FlameGame {
               ..strokeWidth = 4);
       }
     } else if (!bossDown && bossVariant == 2) {
-      final mask = Path()
-        ..moveTo(x - 30, hy0 - 12)
-        ..quadraticBezierTo(x, hy0 - 34, x + 30, hy0 - 12)
-        ..quadraticBezierTo(x, hy0 - 2, x - 30, hy0 - 12)
+      // a gold collar with a stone in it, round its neck: it still has its
+      // face, which is the thing he has to read
+      final collar = Path()
+        ..moveTo(x - 34, hy0 + 26)
+        ..quadraticBezierTo(x, hy0 + 52, x + 34, hy0 + 26)
+        ..quadraticBezierTo(x, hy0 + 40, x - 34, hy0 + 26)
         ..close();
-      c.drawPath(mask, Paint()..color = gold);
+      c.drawPath(collar, Paint()..color = gold);
       c.drawPath(
-          mask,
+          collar,
           Paint()
             ..color = goldEdge
             ..style = PaintingStyle.stroke
             ..strokeWidth = 3);
+      c.drawPath(
+          Path()
+            ..moveTo(x, hy0 + 40)
+            ..lineTo(x + 9, hy0 + 52)
+            ..lineTo(x, hy0 + 64)
+            ..lineTo(x - 9, hy0 + 52)
+            ..close(),
+          Paint()..color = const Color(0xFFC0392B));
     }
     if (alpha < 1) c.restore();
     if (bossPhase == 3 && !bossDown) {
