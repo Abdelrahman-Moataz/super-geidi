@@ -5000,6 +5000,14 @@ class GeidiGame extends FlameGame {
       } else if (kind == 2) {
         iy -= 84.0 + math.sin(t * 2.2 + i) * 16.0;
       }
+      if (level.land == 0) {
+        _drawFieldBug(c, kind, ix, iy, t, i);
+        continue;
+      }
+      if (level.land == 1) {
+        _drawCanalBug(c, kind, ix, iy, t, i);
+        continue;
+      }
       if (kind == 2) {
         // a flyer: dark body, two wings beating, up where a jump can reach
         final flap = math.sin(t * 18.0 + i) * 6.0;
@@ -5064,6 +5072,195 @@ class GeidiGame extends FlameGame {
             Paint()..color = col);
       } else {
         c.drawCircle(Offset(sp.x, sp.y), sp.size, Paint()..color = col);
+      }
+    }
+  }
+
+  // ---- the field's own bugs: a scarab, a grasshopper and a bee. Same three
+  // behaviours as everywhere else, but the field has its own three creatures
+  // now, in the field's colours, so a level never looks like another land.
+  void _drawFieldBug(Canvas c, int kind, double ix, double iy, double t, int i) {
+    final step = math.sin(t * 14.0 + i) * 1.8;
+    if (kind == 0) {
+      // a scarab: domed olive shell, horned head, short legs
+      final dark = Paint()..color = const Color(0xFF3F3D18);
+      final legP = Paint()
+        ..color = const Color(0xFF3F3D18)
+        ..strokeWidth = 2.4
+        ..strokeCap = StrokeCap.round;
+      for (var k = 0; k < 3; k++) {
+        final lx = ix - 12 + k * 9.0;
+        c.drawLine(Offset(lx, iy + 8),
+            Offset(lx - 3, iy + 15 + (k.isEven ? step : -step)), legP);
+      }
+      c.drawOval(Rect.fromCenter(center: Offset(ix, iy), width: 40, height: 26),
+          Paint()..color = const Color(0xFF6B6A2E));
+      c.drawOval(
+          Rect.fromCenter(center: Offset(ix - 2, iy - 4), width: 30, height: 15),
+          Paint()..color = const Color(0xFF8A8A3C));
+      c.drawCircle(Offset(ix + 16, iy - 1), 7.5, dark);
+      c.drawLine(Offset(ix + 20, iy - 5), Offset(ix + 26, iy - 13),
+          Paint()
+            ..color = const Color(0xFF2B2A10)
+            ..strokeWidth = 2.6
+            ..strokeCap = StrokeCap.round);
+      c.drawCircle(
+          Offset(ix + 17, iy - 4), 1.8, Paint()..color = const Color(0xFFF4ECC8));
+    } else if (kind == 1) {
+      // a grasshopper: long body, one thick folded hind leg, long antennae
+      final body = Paint()..color = const Color(0xFF5F9E34);
+      final dark = Paint()..color = const Color(0xFF3F7A22);
+      final legP = Paint()
+        ..color = const Color(0xFF3F7A22)
+        ..strokeWidth = 3.2
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round;
+      c.drawPath(
+          Path()
+            ..moveTo(ix - 10, iy + 2)
+            ..lineTo(ix - 18, iy - 8)
+            ..lineTo(ix - 12, iy + 15),
+          legP);
+      c.drawOval(Rect.fromCenter(center: Offset(ix, iy), width: 38, height: 18),
+          body);
+      c.drawOval(
+          Rect.fromCenter(center: Offset(ix - 2, iy - 3), width: 24, height: 7),
+          Paint()..color = const Color(0xFFC9D98A));
+      c.drawCircle(Offset(ix + 15, iy - 4), 7, dark);
+      c.drawCircle(
+          Offset(ix + 17, iy - 6), 1.7, Paint()..color = const Color(0xFF152009));
+      final feeler = Paint()
+        ..color = const Color(0xFF3F7A22)
+        ..strokeWidth = 1.8
+        ..strokeCap = StrokeCap.round;
+      c.drawLine(Offset(ix + 18, iy - 9), Offset(ix + 28, iy - 18), feeler);
+      c.drawLine(Offset(ix + 16, iy - 10), Offset(ix + 24, iy - 20), feeler);
+      c.drawLine(Offset(ix + 8, iy + 8), Offset(ix + 6, iy + 15), legP);
+      c.drawLine(Offset(ix - 2, iy + 8), Offset(ix - 4, iy + 15), legP);
+    } else {
+      // a bee: banded abdomen, fuzzy body, two wings
+      final flap = math.sin(t * 20.0 + i) * 3.0;
+      final wingFill = Paint()..color = const Color(0xF2F7F2E2);
+      final wingEdge = Paint()
+        ..color = const Color(0x99B9C4C8)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.1;
+      final w1 = Rect.fromCenter(
+          center: Offset(ix - 2, iy - 14 - flap), width: 24, height: 10);
+      final w2 = Rect.fromCenter(
+          center: Offset(ix + 9, iy - 12 - flap), width: 19, height: 8);
+      c.drawOval(w1, wingFill);
+      c.drawOval(w1, wingEdge);
+      c.drawOval(w2, wingFill);
+      c.drawOval(w2, wingEdge);
+      c.drawOval(
+          Rect.fromCenter(center: Offset(ix - 7, iy), width: 24, height: 16),
+          Paint()..color = const Color(0xFFF2C23A));
+      for (final dx in [-13.0, -7.0, -1.0]) {
+        c.drawRect(Rect.fromLTWH(ix + dx, iy - 8, 3.2, 16),
+            Paint()..color = const Color(0xFF2F2410));
+      }
+      c.drawCircle(Offset(ix + 10, iy - 1), 7.5, Paint()..color = const Color(0xFF2F2410));
+      c.drawCircle(
+          Offset(ix + 12, iy - 3), 1.7, Paint()..color = const Color(0xFFF9F3D8));
+      c.drawLine(Offset(ix - 19, iy + 1), Offset(ix - 25, iy + 2),
+          Paint()
+            ..color = const Color(0xFF2F2410)
+            ..strokeWidth = 2.4
+            ..strokeCap = StrokeCap.round);
+    }
+  }
+
+  // ---- the canal's own bugs: a water spider, a frog and a dragonfly.
+  void _drawCanalBug(Canvas c, int kind, double ix, double iy, double t, int i) {
+    if (kind == 0) {
+      // a water spider: flat dark body, eight legs splayed out
+      final legP = Paint()
+        ..color = const Color(0xFF26404F)
+        ..strokeWidth = 2.2
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round;
+      final sway = math.sin(t * 9.0 + i) * 1.6;
+      for (var k = 0; k < 4; k++) {
+        for (final side in [-1.0, 1.0]) {
+          final hx = ix + side * (4 + k * 4.0);
+          final kx = ix + side * (16 + k * 3.0);
+          final ky = iy - 6 - k * 2.0 + sway;
+          c.drawPath(
+              Path()
+                ..moveTo(hx, iy + 2)
+                ..lineTo(kx, ky)
+                ..lineTo(ix + side * (22 + k * 4.0), iy + 12),
+              legP);
+        }
+      }
+      c.drawOval(Rect.fromCenter(center: Offset(ix, iy), width: 30, height: 17),
+          Paint()..color = const Color(0xFF2F4D63));
+      c.drawCircle(Offset(ix + 13, iy - 1), 6, Paint()..color = const Color(0xFF3F6B7A));
+      c.drawCircle(
+          Offset(ix + 15, iy - 3), 1.6, Paint()..color = const Color(0xFF0D1A1F));
+      c.drawCircle(
+          Offset(ix + 11, iy - 4), 1.6, Paint()..color = const Color(0xFF0D1A1F));
+    } else if (kind == 1) {
+      // a frog: wide squat body, eyes on top, back legs folded
+      final body = Paint()..color = const Color(0xFF3F7A5A);
+      final legP = Paint()
+        ..color = const Color(0xFF2C5C42)
+        ..strokeWidth = 3.4
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round;
+      for (final side in [-1.0, 1.0]) {
+        c.drawPath(
+            Path()
+              ..moveTo(ix + side * 13, iy + 4)
+              ..lineTo(ix + side * 20, iy + 10)
+              ..lineTo(ix + side * 14, iy + 16),
+            legP);
+      }
+      c.drawOval(Rect.fromCenter(center: Offset(ix, iy + 3), width: 40, height: 20),
+          body);
+      c.drawOval(
+          Rect.fromCenter(center: Offset(ix, iy - 3), width: 28, height: 12),
+          Paint()..color = const Color(0xFF4E8F6A));
+      for (final side in [-1.0, 1.0]) {
+        c.drawCircle(Offset(ix + side * 9, iy - 9), 5, body);
+        c.drawCircle(Offset(ix + side * 9, iy - 10), 2.6,
+            Paint()..color = const Color(0xFF0D1A12));
+      }
+      c.drawArc(Rect.fromCenter(center: Offset(ix, iy + 6), width: 14, height: 8),
+          0.2, 2.7, false,
+          Paint()
+            ..color = const Color(0xFF1B3A2A)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.6);
+    } else {
+      // a dragonfly: thin long body, four long wings
+      final flap = math.sin(t * 22.0 + i) * 2.5;
+      final wing = Paint()..color = const Color(0x77DFF3FF);
+      c.drawOval(
+          Rect.fromCenter(
+              center: Offset(ix - 2, iy - 8 - flap), width: 34, height: 8),
+          wing);
+      c.drawOval(
+          Rect.fromCenter(
+              center: Offset(ix - 2, iy + 6 + flap), width: 30, height: 7),
+          wing);
+      c.drawLine(Offset(ix + 12, iy), Offset(ix - 18, iy + 2),
+          Paint()
+            ..color = const Color(0xFF3F6B7A)
+            ..strokeWidth = 4
+            ..strokeCap = StrokeCap.round);
+      c.drawCircle(Offset(ix + 14, iy - 1), 5.5,
+          Paint()..color = const Color(0xFF2F4D63));
+      c.drawCircle(
+          Offset(ix + 16, iy - 2), 1.5, Paint()..color = const Color(0xFF0D1A1F));
+      final legP = Paint()
+        ..color = const Color(0xFF2F4D63)
+        ..strokeWidth = 1.6
+        ..strokeCap = StrokeCap.round;
+      for (var k = 0; k < 3; k++) {
+        c.drawLine(Offset(ix - 2 - k * 5.0, iy + 2), Offset(ix - 4 - k * 5.0, iy + 9),
+            legP);
       }
     }
   }
