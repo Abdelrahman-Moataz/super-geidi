@@ -10,7 +10,7 @@ Future<void> frames(WidgetTester tester, int n) async {
 }
 
 void main() {
-  testWidgets('the boss of the field', (tester) async {
+  testWidgets('the boss level is a fight, start to finish', (tester) async {
     tester.view.physicalSize = const Size(844, 390);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -19,14 +19,20 @@ void main() {
     addTearDown(() => app.GamePage.homeEnabled = true);
     await tester.pumpWidget(const MaterialApp(
         home: app.GamePage(startLand: 0, startLevelIndex: 2)));
-    await frames(tester, 40);
+    await frames(tester, 4);
     final st = tester.state(find.byType(app.GamePage)) as dynamic;
     final g = st.game as app.GeidiGame;
-    // stand him just short of the boss so both are in frame
-    g.invuln = 99;
-    await frames(tester, 6);
-    // put both of them on the same stretch of solid ground instead of walking
-    // him the length of the level
+    g.invuln = 999;
+    // the arena: one flat floor and nothing else on it
+    expect(g.level.boss, true);
+    expect(g.level.insects, isEmpty);
+    expect(g.level.water, isEmpty);
+    expect(g.level.coins, isEmpty);
+    expect(g.level.crates, isEmpty);
+    expect(g.level.platforms, isEmpty);
+    expect(g.level.obstacles, isEmpty);
+    expect(g.level.ground.length, 1);
+    // put both of them in frame instead of walking the length of the level
     g.hx = 700;
     g.lastSafeX = 700;
     g.hy = 560;
@@ -35,22 +41,61 @@ void main() {
     g.level.bossMin = 800;
     g.level.bossMax = 1030;
     g.facingRight = true;
-    await frames(tester, 6);
+    // 1) the red warning, while it is still underground
+    await frames(tester, 24);
+    expect(g.bossArose, false);
+    await expectLater(
+        find.byType(MaterialApp), matchesGoldenFile('shots/boss_warn.png'));
+    // 2) it breaks out of the ground
+    while (!g.bossArose && g.bossIntroT < 1.9) {
+      g.invuln = 999;
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pump(const Duration(milliseconds: 16));
     // ignore: avoid_print
-    print('BOSSX=${g.level.bossX} FLAG=${g.level.flagX} HX=${g.hx} CAM=${g.camX} S=${g.size} BOSSHP=${g.bossHp} PHASE=${g.bossPhase}');
-    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/boss.png'));
-    // let it wind up and run at him, then catch it mid-charge
-    for (var i = 0; i < 200 && g.bossPhase != 2; i++) {
-      g.invuln = 100; // keep him untouchable while the beetle winds up
+    print('RISE entry=${g.bossEntryT} arose=${g.bossArose} phase=${g.bossPhase}');
+    await expectLater(
+        find.byType(MaterialApp), matchesGoldenFile('shots/boss_rise.png'));
+    // 3) standing, three pips over its head, the hint line still up
+    while (!g.bossArose) {
+      g.invuln = 999;
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await frames(tester, 20);
+    // ignore: avoid_print
+    print('STAND phase=${g.bossPhase} hp=${g.bossHp}/${g.bossMaxHp} '
+        'hint=${g.bossHintT} x=${g.bossX} hx=${g.hx} cam=${g.camX}');
+    await expectLater(
+        find.byType(MaterialApp), matchesGoldenFile('shots/boss.png'));
+    // 4) the charge
+    for (var i = 0; i < 400 && g.bossPhase != 2; i++) {
+      g.invuln = 999;
       await tester.pump(const Duration(milliseconds: 16));
     }
     await tester.pump(const Duration(milliseconds: 100));
-    g.invuln = 0.01; // he blinks while invulnerable; this frame is the picture
+    g.invuln = 0.01;
     await tester.pump(const Duration(milliseconds: 16));
     // ignore: avoid_print
-    print('CHARGE phase=${g.bossPhase} bossX=${g.bossX} hx=${g.hx} cam=${g.camX} '
-        'dead=${g.dead} dieAt=${g.dieAt} hearts=${g.hearts} inv=${g.invuln} finished=${g.finished}');
+    print('CHARGE phase=${g.bossPhase} bossX=${g.bossX} hx=${g.hx} hearts=${g.hearts}');
     await expectLater(
         find.byType(MaterialApp), matchesGoldenFile('shots/boss_charge.png'));
+    // 5) spent and quiet: the pulse says this is the hit window
+    for (var i = 0; i < 400 && g.bossPhase != 3; i++) {
+      g.invuln = 999;
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await tester.pump(const Duration(milliseconds: 120));
+    g.invuln = 999;
+    await tester.pump(const Duration(milliseconds: 16));
+    // ignore: avoid_print
+    print('SPENT phase=${g.bossPhase} hp=${g.bossHp}');
+    await expectLater(
+        find.byType(MaterialApp), matchesGoldenFile('shots/boss_spent.png'));
+    // 6) one hit landed: the pips drop by one
+    g.bossHp = 2;
+    await tester.pump(const Duration(milliseconds: 16));
+    await expectLater(
+        find.byType(MaterialApp), matchesGoldenFile('shots/boss_hits.png'));
   });
 }

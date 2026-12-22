@@ -19,8 +19,15 @@ void main() {
     expect(app.buildLevel(1, 0).boss, isFalse);
   });
 
-  test('the other lands have no boss yet', () {
-    for (var land = 1; land < 5; land++) {
+  test('only the canal land and the last one have a boss', () {
+    // the field ends with the beetle, the canal with النداهة
+    final field = app.buildLevel(2, 0);
+    expect(field.boss, isTrue);
+    expect(field.bossKind, 0);
+    final canal = app.buildLevel(2, 1);
+    expect(canal.boss, isTrue);
+    expect(canal.bossKind, 1);
+    for (final land in [2, 3, 4]) {
       expect(app.buildLevel(2, land).boss, isFalse);
     }
   });

@@ -1999,6 +1999,9 @@ class Level {
   // not over until it is down. Every land gets its own one, with its own way
   // of fighting, and the last land's is the real finish.
   bool boss = false;
+  // 0 the field's horned beetle, 1 النداهة in the canal land. Each land gets
+  // its own thing to fight; the way it fights is the land's character.
+  int bossKind = 0;
   double bossX = 0, bossMin = 0, bossMax = 0;
   int bossHp = 3;
   double flagX = 0;
@@ -2204,25 +2207,33 @@ Level buildLevel(int index, [int land = 0]) {
   }
   // The boss of this land, in front of the flag. Only the field has one so
   // far; the other lands come one at a time, each with its own fight.
-  if (index == 2 && land == 0) {
+  if (index == 2 && (land == 0 || land == 1)) {
     lv.boss = true;
-    // the fight is the level: no other bug shares the ground with it. He asked
-    // for a boss level of its own, not a boss dropped into a normal one.
+    lv.bossKind = land == 1 ? 1 : 0;
+    // The arena is the fight: one flat floor, and nothing else on it. No pits
+    // to fall in, no canal to jump, no straw to collect, no crates, no palm to
+    // get round, no other bug alive. He asked for a boss level of its own, not
+    // a boss dropped into a normal one, so everything the normal levels are
+    // made of is taken back out here.
     lv.insects.clear();
     lv.insectKind.clear();
+    lv.water.clear();
+    lv.planks.clear();
+    lv.fires.clear();
+    lv.drops.clear();
+    lv.sink.clear();
+    lv.crates.clear();
+    lv.crateKind.clear();
+    lv.coins.clear();
+    lv.platforms.clear();
+    lv.obstacles.clear();
+    lv.ground
+      ..clear()
+      ..add([-1150.0, lv.endX + 500.0]);
     lv.bossHp = 3;
     lv.bossX = lv.flagX - 300.0;
     lv.bossMin = lv.flagX - 520.0;
     lv.bossMax = lv.flagX - 120.0;
-    // never let it stand over a canal: the arena is moved to the nearest
-    // stretch of solid ground in front of the flag
-    for (final w in lv.water) {
-      if (lv.bossX > w[0] - 90 && lv.bossX < w[1] + 90) {
-        lv.bossX = w[1] + 90;
-        lv.bossMin = math.max(lv.bossMin, w[1] + 60);
-        lv.bossMax = math.max(lv.bossMax, lv.bossMin + 120);
-      }
-    }
   }
   return lv;
 }
@@ -2866,6 +2877,15 @@ class GeidiGame extends FlameGame {
   double bossX = 0, bossVx = 0, bossT = 0, bossFlash = 0, bossDownT = 0;
   int bossPhase = 0, bossFace = -1;
   bool bossDown = false;
+  // the beat when the thing can actually be hurt: the beetle after it has
+  // spent itself, النداهة while the call has stopped
+  bool get bossOpen =>
+      level.bossKind == 1 ? bossPhase == 1 : bossPhase == 3;
+  // A fight is announced before it starts: a red warning holds the screen for
+  // a beat, then the thing comes up out of the ground. Nothing can be hit
+  // until it is standing, and one line says how to hit it for a few seconds.
+  double bossIntroT = 0, bossEntryT = 0, bossHintT = 0;
+  bool bossArose = false;
   int ownedMask = 1, charIndex = 0;
 
   CharSpec get me => cast[charIndex];
@@ -3016,9 +3036,13 @@ class GeidiGame extends FlameGame {
     bossT = 0;
     bossFlash = 0;
     bossDownT = 0;
-    bossPhase = 0;
+    bossPhase = l.boss ? -1 : 0;
     bossFace = -1;
     bossDown = false;
+    bossIntroT = 0;
+    bossEntryT = 0;
+    bossHintT = l.boss ? 6.5 : 0;
+    bossArose = !l.boss;
   }
 
   @override
@@ -3451,7 +3475,67 @@ class GeidiGame extends FlameGame {
       bossDownT += dt;
       return;
     }
+    if (bossHintT > 0) bossHintT = math.max(0.0, bossHintT - dt);
+    // ---- before the fight: the warning, then it breaks out of the ground
+    if (!bossArose) {
+      if (bossIntroT < 1.9) {
+        bossIntroT += dt;
+        return;
+      }
+      bossEntryT += dt;
+      if (bossEntryT < 0.15) {
+        _play('stomp');
+        shake = 0.2;
+        shakeAmp = 4.0;
+      }
+      if ((bossEntryT * 40).floor() % 2 == 0) {
+        _dust(bossX + (bossEntryT * 140 % 90) - 45, groundY - 4, 240);
+      }
+      if (bossEntryT >= 0.95) {
+        bossArose = true;
+        bossPhase = 0;
+        bossT = 0;
+        _dust(bossX, groundY - 6, 800);
+        shake = 0.2;
+        shakeAmp = 7.0;
+        _play('stomp');
+      }
+      return;
+    }
     bossT += dt;
+    if (level.bossKind == 1) {
+      // She stands where she is and calls. The call drags him in, and while it
+      // is going she cannot be touched: swinging at her then costs a heart.
+      // When the call stops she is only a woman standing in the field, and
+      // that silence is the whole fight.
+      bossFace = hx < bossX ? -1 : 1;
+      switch (bossPhase) {
+        case 0: // calling
+          bossVx = 0;
+          final dx = bossX - hx;
+          if (dx.abs() > 150) {
+            hx += dx.sign * 86.0 * dt;
+            vx = 0;
+            shake = math.max(shake, 0.12);
+            shakeAmp = math.max(shakeAmp, 1.6);
+          }
+          if (bossT > 2.7) {
+            bossPhase = 1;
+            bossT = 0;
+          }
+          break;
+        case 1: // silent, and open
+          bossVx = 0;
+          if (bossT > 1.9) {
+            bossPhase = 0;
+            bossT = 0;
+            _play('voice_attack');
+          }
+          break;
+      }
+      _bossHitTest(prevHy, fallVy);
+      return;
+    }
     switch (bossPhase) {
       case 0: // sizing him up
         bossVx = 0;
@@ -3497,16 +3581,35 @@ class GeidiGame extends FlameGame {
         }
         break;
     }
-    // he is on it
-    const top = groundY - 92.0;
-    if ((hx - bossX).abs() < 54 && hy > top - 44 && hy < groundY + 12) {
+    _bossHitTest(prevHy, fallVy);
+  }
+
+  // He is on it. One rule decides the whole fight: it can only be hurt in the
+  // beat after it has spent itself and gone quiet. Swinging at it while it is
+  // still working costs him a heart, and so does letting it run into him.
+  // Stomping its head and swinging the naboot both land a hit.
+  void _bossHitTest(double prevHy, double fallVy) {
+    final reach = level.bossKind == 1 ? 44.0 : 54.0;
+    final top = level.bossKind == 1 ? groundY - 158.0 : groundY - 92.0;
+    if ((hx - bossX).abs() < reach && hy > top - 44 && hy < groundY + 12) {
       final fromAbove = fallVy > 60 && prevHy <= top + 20;
+      final open = bossOpen;
       if (fromAbove) {
-        _hitBoss();
-        vy = -420;
-        onGround = false;
+        if (open) {
+          _hitBoss();
+          vy = -420;
+          onGround = false;
+        } else if (invuln <= 0) {
+          _hurt();
+          vy = -300;
+          onGround = false;
+        }
       } else if (swing > 0.05) {
-        _hitBoss();
+        if (open) {
+          _hitBoss();
+        } else if (invuln <= 0) {
+          _hurt();
+        }
       } else if (invuln <= 0) {
         _hurt();
       }
@@ -3515,7 +3618,10 @@ class GeidiGame extends FlameGame {
 
   void _hitBoss() {
     if (bossDown || bossFlash > 0) return;
-    bossHp--;
+    // Any of the cast can finish this: the naboot is enough on its own. What
+    // the ones with a special ability get is one hit more out of it, so the
+    // fight is shorter for them without ever needing a particular character.
+    bossHp -= me.ab == 'متوازن' ? 1 : 2;
     bossFlash = 0.5;
     hitStop = 0.08;
     _play('stomp');
@@ -4848,9 +4954,31 @@ class GeidiGame extends FlameGame {
   void _drawBoss(Canvas c) {
     if (!level.boss) return;
     if (bossDown && bossDownT > 1.6) return;
+    // nothing on the field while the warning holds, and then it comes up out
+    // of the ground: the first time he sees it, it is arriving
+    if (!bossArose && bossIntroT < 1.9) return;
+    // the ground breaks first, so the arrival is the ground breaking
+    if (!bossArose) _riseGround(c);
+    if (level.bossKind == 1) {
+      _drawNaddaha(c);
+      return;
+    }
+    final double rise =
+        bossArose ? 0.0 : (1.0 - (bossEntryT / 0.95).clamp(0.0, 1.0)) * 190.0;
+    if (rise > 0) {
+      c.save();
+      c.clipRect(Rect.fromLTWH(_viewX - 400, groundY - 430, _viewW + 800, 430 + rise));
+      c.translate(0, rise);
+    }
     final dir = bossFace.toDouble();
     var squash = 1.0;
     var alpha = 1.0;
+    // spent and quiet: it sags, and a slow warm pulse says this is the moment
+    if (bossPhase == 3 && !bossDown) {
+      squash = 0.93;
+      final k = 0.5 + 0.5 * math.sin(bossT * 9.0);
+      _warmGlow(c, Offset(bossX, groundY - 64), 118 + k * 14, k);
+    }
     if (bossDown) {
       final k = (bossDownT / 1.6).clamp(0.0, 1.0);
       squash = 1.0 - k * 0.6;
@@ -4943,7 +5071,10 @@ class GeidiGame extends FlameGame {
           ..style = PaintingStyle.stroke
           ..strokeWidth = 2);
     c.drawCircle(Offset(headC.dx + dir * 12, headC.dy - 2 * squash), 8.0,
-        Paint()..color = Colors.white);
+        Paint()
+          ..color = bossPhase == 3 && !bossDown
+              ? const Color(0xFF9A9384)
+              : Colors.white);
     c.drawCircle(Offset(headC.dx + dir * 15, headC.dy - 2 * squash), 3.6,
         Paint()..color = const Color(0xFF0E0C06));
     final nearLeg = Paint()
@@ -4956,7 +5087,7 @@ class GeidiGame extends FlameGame {
           Offset(lx + dir * 10, groundY - 2), nearLeg);
     }
     // the fight is readable: one pip per hit left, over its head
-    for (var i = 0; i < bossMaxHp; i++) {
+    for (var i = 0; i < (rise > 0 ? 0 : bossMaxHp); i++) {
       final px = x - (bossMaxHp - 1) * 13.0 + i * 26.0;
       c.drawCircle(Offset(px, groundY - 132), 9.5,
           Paint()..color = const Color(0xCC14110B));
@@ -4968,6 +5099,208 @@ class GeidiGame extends FlameGame {
           Paint()..color = Colors.white.withValues(alpha: bossFlash * 1.4));
     }
     if (alpha < 1) c.restore();
+    if (rise > 0) c.restore();
+  }
+
+  // The ground breaks before it comes up: a hole, dirt thrown up on both sides
+  // and cracks running out from it. Without this the arrival is a figure
+  // fading in, which reads as decoration.
+  void _riseGround(Canvas c) {
+    final t = (bossEntryT / 0.95).clamp(0.0, 1.0);
+    final w = 34 + 120 * t;
+    final cx = bossX;
+    c.drawOval(
+        Rect.fromCenter(
+            center: Offset(cx, groundY + 2), width: w, height: 16 + 10 * t),
+        Paint()..color = const Color(0xFF2A1B10));
+    c.drawOval(
+        Rect.fromCenter(
+            center: Offset(cx, groundY + 3),
+            width: w * 0.72,
+            height: 10 + 6 * t),
+        Paint()..color = const Color(0xFF140C06));
+    final lift = math.sin(t * math.pi);
+    for (var s = -1.0; s <= 1.0; s += 2.0) {
+      final mh = 26 + 40 * lift;
+      c.drawPath(
+          Path()
+            ..moveTo(cx + s * w * 0.55, groundY + 2)
+            ..quadraticBezierTo(
+                cx + s * w * 0.95, groundY - mh, cx + s * w * 1.5, groundY + 2)
+            ..close(),
+          Paint()..color = const Color(0xFF6B4A2A));
+      c.drawPath(
+          Path()
+            ..moveTo(cx + s * w * 0.62, groundY + 2)
+            ..quadraticBezierTo(cx + s * w * 0.95, groundY - mh * 0.58,
+                cx + s * w * 1.24, groundY + 2)
+            ..close(),
+          Paint()..color = const Color(0xFF835C33));
+    }
+    final crack = Paint()
+      ..color = const Color(0xFF2A1B10)
+      ..strokeWidth = 3
+      ..strokeCap = StrokeCap.round;
+    for (var i = 0; i < 5; i++) {
+      final s = i.isEven ? 1.0 : -1.0;
+      final len = (30 + 70 * t) * (0.5 + 0.14 * i);
+      c.drawLine(Offset(cx + s * w * 0.4, groundY + 1),
+          Offset(cx + s * (w * 0.4 + len), groundY + 4), crack);
+    }
+  }
+
+  // A soft disc of light, so "this is the moment to hit it" is a glow and not
+  // a flat coin stuck behind the thing.
+  void _warmGlow(Canvas c, Offset at, double r, double k) {
+    final col = Color.fromRGBO(255, 226, 138, 0.20 + 0.12 * k);
+    c.drawCircle(
+        at,
+        r,
+        Paint()
+          ..shader = RadialGradient(colors: [col, col.withValues(alpha: 0.0)])
+              .createShader(Rect.fromCircle(center: at, radius: r)));
+  }
+
+  // ------------------------------------------------------------- النداهة
+  // The shape he picked: a woman in a black tarha standing at the edge of the
+  // dawn, her face pale and her eyes black. She is drawn as a still figure,
+  // not a cartoon: the tarha falls to her waist, the dress is one dark bell to
+  // the ground, and the only thing that ever moves is the call.
+  void _drawNaddaha(Canvas c) {
+    if (bossDown && bossDownT > 1.6) return;
+    final double rise =
+        bossArose ? 0.0 : (1.0 - (bossEntryT / 0.95).clamp(0.0, 1.0)) * 230.0;
+    final calling = !bossDown && bossPhase == 0;
+    final double x = bossX + math.sin(t * 1.1) * 1.5;
+    const double feet = 562.0;
+    const double h = 158.0;
+    final double top = feet - h;
+    final double shY = top + 46;
+    final double waistY = top + 92;
+    final double hy = top + 26;
+    var alpha = 1.0;
+    if (bossDown) alpha = 1.0 - (bossDownT / 1.6).clamp(0.0, 1.0) * 0.85;
+    if (rise > 0) {
+      c.save();
+      c.clipRect(Rect.fromLTWH(_viewX - 400, groundY - 430, _viewW + 800, 430 + rise));
+      c.translate(0, rise);
+    }
+    if (alpha < 1) {
+      c.saveLayer(Rect.fromLTWH(x - 200, top - 120, 400, 260),
+          Paint()..color = Colors.white.withValues(alpha: alpha));
+    }
+    // She takes the light out of the field around her, so the silhouette reads
+    // against a bright day: a soft dark bloom, and a thin warm edge at dawn.
+    c.drawCircle(
+        Offset(x, feet - 78),
+        136,
+        Paint()
+          ..shader = const RadialGradient(colors: [
+            Color(0x77201226),
+            Color(0x33241226),
+            Color(0x00000000),
+          ]).createShader(
+              Rect.fromCircle(center: Offset(x, feet - 78), radius: 136)));
+    // the call: rings leaving her, and the ground dust drawn off its feet
+    if (calling && bossArose) {
+      for (var i = 0; i < 3; i++) {
+        final k = ((bossT * 0.85) + i / 3.0) % 1.0;
+        c.drawCircle(
+            Offset(x, hy + 6),
+            30 + k * 150,
+            Paint()
+              ..color = Color.fromRGBO(226, 232, 255, 0.34 * (1 - k))
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 2.5);
+      }
+    }
+    const black = Color(0xFF07060B);
+    const dress = Color(0xFF0C0B12);
+    const pale = Color(0xFFC6BEC4);
+    // the dress: one dark bell, wider at the hem, with a soft fold either side
+    final Path body = Path()
+      ..moveTo(x - 26, shY)
+      ..quadraticBezierTo(x, shY - 12, x + 26, shY)
+      ..quadraticBezierTo(x + 22, waistY - 18, x + 18, waistY)
+      ..quadraticBezierTo(x + 31, top + 126, x + 47, feet)
+      ..lineTo(x - 47, feet)
+      ..quadraticBezierTo(x - 31, top + 126, x - 18, waistY)
+      ..quadraticBezierTo(x - 22, waistY - 18, x - 26, shY)
+      ..close();
+    c.drawPath(body, Paint()..color = dress);
+    // arms: thin sleeves, and pale hands at the ends of them
+    final sleeve = Paint()
+      ..color = dress
+      ..strokeWidth = 9
+      ..strokeCap = StrokeCap.round;
+    if (calling) {
+      // one hand up at the mouth, the other hanging: this is the call
+      c.drawLine(Offset(x + 22, shY + 4), Offset(x + 17, hy + 22), sleeve);
+      c.drawLine(Offset(x - 22, shY + 4), Offset(x - 24, top + 124), sleeve);
+      c.drawCircle(Offset(x + 16, hy + 24), 5.0, Paint()..color = pale);
+      c.drawCircle(Offset(x - 24, top + 128), 5.0, Paint()..color = pale);
+    } else {
+      c.drawLine(Offset(x + 22, shY + 4), Offset(x + 25, top + 124), sleeve);
+      c.drawLine(Offset(x - 22, shY + 4), Offset(x - 25, top + 124), sleeve);
+      c.drawCircle(Offset(x + 25, top + 128), 5.0, Paint()..color = pale);
+      c.drawCircle(Offset(x - 25, top + 128), 5.0, Paint()..color = pale);
+    }
+    // the tarha: over the head and down over both shoulders to the waist
+    final Path hood = Path()
+      ..moveTo(x - 31, waistY - 4)
+      ..quadraticBezierTo(x - 36, top + 46, x - 26, top + 28)
+      ..quadraticBezierTo(x - 17, top - 4, x, top - 4)
+      ..quadraticBezierTo(x + 17, top - 4, x + 26, top + 28)
+      ..quadraticBezierTo(x + 36, top + 46, x + 31, waistY - 4)
+      ..quadraticBezierTo(x + 14, waistY + 6, x, waistY + 6)
+      ..quadraticBezierTo(x - 14, waistY + 6, x - 31, waistY - 4)
+      ..close();
+    c.drawPath(hood, Paint()..color = black);
+    // the face, pale and small inside all that black
+    c.drawOval(
+        Rect.fromCenter(
+            center: Offset(x, hy + 2), width: 27, height: 33),
+        Paint()..color = pale);
+    // black eyes, and a mouth that is only there while she is calling
+    for (final s2 in const [-1.0, 1.0]) {
+      c.drawOval(
+          Rect.fromCenter(
+              center: Offset(x + s2 * 6.4, hy - 1), width: 5.6, height: 7.4),
+          Paint()..color = const Color(0xFF0A060E));
+    }
+    if (calling) {
+      c.drawOval(
+          Rect.fromCenter(
+              center: Offset(x, hy + 13), width: 6.0, height: 8.0),
+          Paint()..color = const Color(0xFF1A0E18));
+    } else {
+      c.drawLine(Offset(x - 4, hy + 14), Offset(x + 4, hy + 14),
+          Paint()
+            ..color = const Color(0xFF7A6E78)
+            ..strokeWidth = 1.6);
+    }
+    // the beat she is open: a slow warm ring, the same language as the beetle
+    if (bossOpen && !bossDown) {
+      final k = 0.5 + 0.5 * math.sin(bossT * 9.0);
+      _warmGlow(c, Offset(x, feet - 78), 112 + k * 14, k);
+    }
+    if (bossFlash > 0) {
+      c.drawPath(body, Paint()..color = Colors.white.withValues(alpha: bossFlash * 1.2));
+    }
+    // one pip per hit left, over her head
+    if (rise <= 0) {
+      for (var i = 0; i < bossMaxHp; i++) {
+        final px = x - (bossMaxHp - 1) * 13.0 + i * 26.0;
+        c.drawCircle(Offset(px, top - 26), 9.5,
+            Paint()..color = const Color(0xCC14110B));
+        c.drawCircle(Offset(px, top - 26), i < bossHp ? 6.5 : 4.0,
+            Paint()..color = i < bossHp
+                ? const Color(0xFFE8C25A)
+                : const Color(0x66FFFFFF));
+      }
+    }
+    if (alpha < 1) c.restore();
+    if (rise > 0) c.restore();
   }
 
   // ------------------------------------------------------------ scenery
@@ -5088,6 +5421,9 @@ class GeidiGame extends FlameGame {
   // Nothing in the middle distance may stand where he has to jump, land or hit
   // something, or it reads as a thing he can touch.
   bool _decorBlocked(double x) {
+    // A boss fight is him and the monster and nothing else: no palm trunk may
+    // grow through the thing he has to read.
+    if (level.boss && (x - level.bossX).abs() < 170) return true;
     for (final ob in level.obstacles) {
       if ((x - ob[0]).abs() < 120) return true;
     }
@@ -5465,6 +5801,47 @@ class GeidiGame extends FlameGame {
       }
       _text(c, b.caption, Offset(b.c.dx, capY), 15,
           const Color(0xFFFFF3D2), align: TextAlign.center, maxWidth: 120);
+    }
+
+    // The fight says what it is before it starts: a red warning while the
+    // thing is still underground, then one short line on how to hurt it.
+    if (level.boss && !bossDown) {
+      if (!bossArose && bossIntroT < 1.9) {
+        final k = (bossIntroT / 1.9).clamp(0.0, 1.0);
+        final a = (k < 0.14 ? k / 0.14 : (k > 0.86 ? (1 - k) / 0.14 : 1.0))
+            .clamp(0.0, 1.0);
+        final cy = gr.center.dy - 26;
+        c.drawRRect(
+            RRect.fromRectAndRadius(
+                Rect.fromCenter(
+                    center: Offset(sz.width / 2, cy), width: 300, height: 84),
+                const Radius.circular(18)),
+            Paint()..color = Color.fromRGBO(26, 10, 8, 0.80 * a));
+        c.drawRRect(
+            RRect.fromRectAndRadius(
+                Rect.fromCenter(
+                    center: Offset(sz.width / 2, cy), width: 300, height: 84),
+                const Radius.circular(18)),
+            Paint()
+              ..color = Color.fromRGBO(214, 58, 44, 0.85 * a)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 3);
+        _text(c, 'فى شر جاي', Offset(sz.width / 2, cy - 26), 34,
+            Color.fromRGBO(255, 74, 58, a),
+            align: TextAlign.center, weight: FontWeight.w700, maxWidth: 280);
+      } else if (bossArose && bossHintT > 0) {
+        final a = (bossHintT / 1.2).clamp(0.0, 1.0);
+        _text(
+            c,
+            level.bossKind == 1
+                ? 'تسكت فاضربها — 3 ضربات، والنطة على دماغها بتحسب'
+                : 'اضربه وهو ساكت — 3 ضربات، والنطة على دماغه بتحسب',
+            Offset(sz.width / 2, sz.height - 112),
+            16,
+            Color.fromRGBO(255, 243, 210, a),
+            align: TextAlign.center,
+            maxWidth: 420);
+      }
     }
 
     if (finished || dead) {
