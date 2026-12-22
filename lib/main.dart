@@ -306,10 +306,20 @@ class GeidiApp extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
         debugShowCheckedModeBanner: false,
         title: 'سوبر جعيدي',
-        // He plays the way he holds the phone. There is no "turn the phone"
-        // screen: the game measures the shape it is given and frames itself for
-        // it, upright or sideways, so a phone in one hand still plays.
-        builder: (context, child) => child ?? const SizedBox.shrink(),
+        // Landscape is the game. A phone held upright gets a plain screen that
+        // says so, drawn over the app rather than in place of it, so the page
+        // underneath keeps its state and the moment he turns the phone the game
+        // is back where he left it - no reload, no tap, nothing lost.
+        builder: (context, child) {
+          final size = MediaQuery.of(context).size;
+          final portrait = size.height > size.width;
+          return Stack(
+            children: [
+              if (child != null) Positioned.fill(child: child),
+              if (portrait) const Positioned.fill(child: RotateGate()),
+            ],
+          );
+        },
         home: (Uri.base.queryParameters['dir'] ?? '') != ''
             ? DirPage(dir: int.tryParse(Uri.base.queryParameters['dir'] ?? '0') ?? 0)
             : (Uri.base.queryParameters['cmp'] ?? '0') == '1'
@@ -692,10 +702,19 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
   // hearts, and only the paused flag changes
   @override
   void didChangeMetrics() {
-    // turning the phone is a reshape, not a teardown: the level keeps running
-    // and the game reframes itself for the new shape
-    _portrait = MediaQuery.of(context).size.height >
-        MediaQuery.of(context).size.width;
+    final size = MediaQuery.of(context).size;
+    final portrait = size.height > size.width;
+    if (portrait == _portrait) return;
+    _portrait = portrait;
+    if (portrait) {
+      game.paused = true;
+      game.stopAllAudio();
+      game.pauseMusic();
+      Save.flush();
+    } else if (!_selectOpen && !_shopOpen && !_pauseOpen) {
+      game.paused = false;
+      game.resumeMusic();
+    }
     if (mounted) setState(() {});
   }
 
@@ -707,7 +726,8 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
         _shopOpen ||
         _pauseOpen ||
         _endingOpen ||
-        _saveOpen;
+        _saveOpen ||
+        _portrait;
       if (!game.paused) game.resumeMusic();
       return;
     }
@@ -807,7 +827,8 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
         _shopOpen ||
         _pauseOpen ||
         _endingOpen ||
-        _saveOpen;
+        _saveOpen ||
+        _portrait;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -2185,6 +2206,10 @@ Level buildLevel(int index, [int land = 0]) {
   // far; the other lands come one at a time, each with its own fight.
   if (index == 2 && land == 0) {
     lv.boss = true;
+    // the fight is the level: no other bug shares the ground with it. He asked
+    // for a boss level of its own, not a boss dropped into a normal one.
+    lv.insects.clear();
+    lv.insectKind.clear();
     lv.bossHp = 3;
     lv.bossX = lv.flagX - 300.0;
     lv.bossMin = lv.flagX - 520.0;
