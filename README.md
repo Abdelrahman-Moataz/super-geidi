@@ -31,4 +31,4 @@ Progress is kept on the device. «الحفظ» on the home screen shows a code t
 
 Flutter and Flame. Everything is drawn in code, there are no image assets. Music, sound effects and the six spoken lines are credited in [CREDITS.md](CREDITS.md).
 
-Made by LookersHub.
+Made by [LookersHub](https://lookershub.com).

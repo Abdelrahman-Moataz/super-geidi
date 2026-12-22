@@ -69,17 +69,25 @@ void main() {
     await settle(tester);
   });
 
-  testWidgets('death stops him and does not pass the level', (tester) async {
+  // He asked for this: losing a life must not wait for a tap. The level stops
+  // for a beat, the heart blinks, and it carries on by itself.
+  testWidgets('death stops him for a beat, then carries on by itself',
+      (tester) async {
     final g = await start(tester);
     g.debugDie();
     await frames(tester, 6);
-    print('DEAD=${g.dead} FINISHED=${g.finished}');
+    print('DEAD=${g.dead} FINISHED=${g.finished} LIVES=${g.lives}');
     expect(g.dead, isTrue);
-    final hxAt = g.hx;
-    await frames(tester, 120); // two seconds of the level running
-    print('FINISHED-LATER=${g.finished} MOVED=${(g.hx - hxAt).abs()}');
+    expect(g.lives, 2);
+    expect(g.heartBlink, greaterThan(0));
+    await expectLater(
+        find.byType(MaterialApp), matchesGoldenFile('shots/dead.png'));
+    // two seconds of the level running, with no input at all
+    await frames(tester, 120);
+    print('AFTER dead=${g.dead} lives=${g.lives} finished=${g.finished} '
+        'hx=${g.hx.toStringAsFixed(0)}');
+    expect(g.dead, isFalse, reason: 'it waited for a tap');
+    expect(g.lives, 2);
     expect(g.finished, isFalse);
-    expect((g.hx - hxAt).abs(), lessThan(1.0));
-    await expectLater(find.byType(MaterialApp), matchesGoldenFile('shots/dead.png'));
   });
 }

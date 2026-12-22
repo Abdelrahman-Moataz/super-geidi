@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'haptics_stub.dart' if (dart.library.js_interop) 'haptics_web.dart' as haptics;
+import 'credit_link.dart';
 import 'download_stub.dart' if (dart.library.js_interop) 'download_web.dart' as dl;
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
 
@@ -624,14 +625,20 @@ class _HomePageState extends State<HomePage> {
                     ],
                     Padding(
                       padding: EdgeInsets.only(top: short ? 3 : 6),
-                      child: Text('Made by LookersHub',
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                              fontFamily: _font ? 'Cairo' : null,
-                              fontSize: short ? 10 : 12,
-                              letterSpacing: 0.6,
-                              fontWeight: FontWeight.w600,
-                              color: const Color(0x99FFF3D2))),
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: openBrand,
+                        child: Text('Made by LookersHub',
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                                fontFamily: _font ? 'Cairo' : null,
+                                fontSize: short ? 10 : 12,
+                                letterSpacing: 0.6,
+                                fontWeight: FontWeight.w600,
+                                decoration: TextDecoration.underline,
+                                decorationColor: const Color(0x66FFF3D2),
+                                color: const Color(0x99FFF3D2))),
+                      ),
                     ),
                   ],
                 ),
@@ -2228,11 +2235,10 @@ Level buildLevel(int index, [int land = 0]) {
       // a Mario row: brick, coin, mushroom, brick
       lv.blocks.addAll([
         const Offset(1700, 430),
-        const Offset(1766, 430),
-        const Offset(1832, 430),
-        const Offset(1898, 430),
+        const Offset(1784, 366),
+        const Offset(1868, 430),
         const Offset(1180, 430),
-        const Offset(1246, 430),
+        const Offset(1264, 366),
       ]);
       lv.blockKind.addAll([blockBrick, blockItem, blockCoin, blockBrick, blockStraw, blockLife]);
       lv.insects.addAll([
@@ -2272,10 +2278,10 @@ Level buildLevel(int index, [int land = 0]) {
       lv.crateKind.addAll([1, 2]);
       lv.blocks.addAll([
         const Offset(880, 420),
-        const Offset(946, 420),
-        const Offset(1012, 420),
+        const Offset(964, 360),
+        const Offset(1048, 420),
         const Offset(1560, 420),
-        const Offset(1626, 420),
+        const Offset(1644, 360),
       ]);
       lv.blockKind.addAll([blockBrick, blockStraw, blockItem, blockCoin, blockBuff]);
       lv.insects.addAll([
@@ -2317,11 +2323,10 @@ Level buildLevel(int index, [int land = 0]) {
       lv.crateKind.addAll([2, 3, 0]);
       lv.blocks.addAll([
         const Offset(700, 420),
-        const Offset(766, 420),
-        const Offset(832, 420),
-        const Offset(898, 420),
+        const Offset(784, 356),
+        const Offset(868, 420),
         const Offset(1840, 420),
-        const Offset(1906, 420),
+        const Offset(1924, 356),
       ]);
       lv.blockKind.addAll([blockBrick, blockBuff, blockItem, blockBrick, blockCoin, blockLife]);
       lv.insects.addAll([
@@ -2449,6 +2454,24 @@ Level buildLevel(int index, [int land = 0]) {
       lv.blockKind.removeAt(i);
     }
   }
+  // Blocks never touch. High and low next to each other is fine, but a run of
+  // them shoulder to shoulder is not: he asked for a gap wide enough to land on
+  // one without sliding into the next, so the first of any close pair is kept
+  // and the rest are dropped.
+  final keptBlocks = <Offset>[];
+  final keptKinds = <int>[];
+  for (var i = 0; i < lv.blocks.length; i++) {
+    final b = lv.blocks[i];
+    if (keptBlocks.any((k) => (k.dx - b.dx).abs() < 84)) continue;
+    keptBlocks.add(b);
+    keptKinds.add(lv.blockKind[i]);
+  }
+  lv.blocks
+    ..clear()
+    ..addAll(keptBlocks);
+  lv.blockKind
+    ..clear()
+    ..addAll(keptKinds);
   return lv;
 }
 
@@ -3078,9 +3101,10 @@ class _Shot {
 
 class _Pickup {
   double x, y, vy;
+  double vx;
   final int kind;
   bool dead = false;
-  _Pickup(this.x, this.y, this.vy, this.kind);
+  _Pickup(this.x, this.y, this.vy, this.kind, [this.vx = 0]);
 }
 
 // ---------------------------------------------------------------- game
@@ -3124,6 +3148,10 @@ class GeidiGame extends FlameGame {
   bool big = false;
   bool flower = false; // he can throw while he wears it
   int lives = 3;
+  // how long the death beat lasts before the level carries on by itself, and
+  // how long the heart he lost keeps blinking in the corner
+  double deathT = 0;
+  double heartBlink = 0;
   double checkpointX = 120;
   final Set<int> blockUsed = {};
   final Map<int, double> blockBump = {};
@@ -3725,8 +3753,7 @@ class GeidiGame extends FlameGame {
       return;
     }
     if (dead) {
-      // down: a tap anywhere starts him again, at the checkpoint while he still
-      // has a life left
+      // a tap only skips the wait; the level would have carried on by itself
       if (isDown) {
         final back = lives > 0 ? checkpointX : 120.0;
         if (lives <= 0) lives = 3;
@@ -4159,10 +4186,20 @@ class GeidiGame extends FlameGame {
       return;
     }
     if (dead) {
-      // he is down: the level stops where it is instead of carrying on past him
+      // he is down: the level stops where it is for a short beat, then carries
+      // on by itself. He never has to tap to keep playing.
       bannerT += dt;
       analog = 0;
       vx = 0;
+      if (heartBlink > 0) heartBlink = math.max(0.0, heartBlink - dt);
+      if (deathT > 0) {
+        deathT -= dt;
+        if (deathT <= 0) {
+          final back = lives > 0 ? checkpointX : 120.0;
+          if (lives <= 0) lives = 3;
+          startLevel(levelIndex, at: back);
+        }
+      }
       return;
     }
     if (dieAt > 0) {
@@ -4500,7 +4537,8 @@ class GeidiGame extends FlameGame {
         opened.add(i);
         crateHit[i] = 0.5;
         _splinters(cr.dx, cr.dy, facingRight ? 1.0 : -1.0);
-        pickups.add(_Pickup(cr.dx, cr.dy - 46, -320, level.crateKind[i]));
+        pickups.add(_Pickup(cr.dx, cr.dy - 56, -320, level.crateKind[i],
+            facingRight ? 90.0 : -90.0));
         if (headHit) vy = 40;
         _play('stomp');
       }
@@ -4549,7 +4587,6 @@ class GeidiGame extends FlameGame {
           final bx = level.insects[i].dx + (insOff[i] ?? 0.0);
           if ((sh.x - bx).abs() < 40) {
             killed.add(i);
-            insSquash[i] = 0.30;
             _play('stomp');
           }
         }
@@ -4577,7 +4614,6 @@ class GeidiGame extends FlameGame {
         final by = b.dy - (insLift[i] ?? 0.0);
         if ((Offset(sh.x, sh.y) - Offset(bx, by)).distance < 44) {
           killed.add(i);
-          insSquash[i] = 0.30;
           sh.dead = true;
           _sparkle(Offset(sh.x, sh.y));
           _play('stomp');
@@ -4587,10 +4623,17 @@ class GeidiGame extends FlameGame {
     }
     shots.removeWhere((sh) => sh.dead);
 
-    // power-ups: fall out of the crate, land, and are picked up on touch
+    // power-ups: they come out the way a block always sends them out, and
+    // never two ways in the same level
     for (final pk in pickups) {
       pk.vy += 1500 * dt;
       pk.y += pk.vy * dt;
+      if (pk.vx != 0) {
+        pk.x += pk.vx * dt;
+        // the step to one side stops once it is on the ground, so it always
+        // comes to rest in the same place relative to the block it came from
+        if (pk.y > groundY - 32) pk.vx = 0;
+      }
       if (pk.y > groundY - 30) {
         pk.y = groundY - 30;
         pk.vy = 0;
@@ -4862,16 +4905,25 @@ class GeidiGame extends FlameGame {
       final ins = Offset(ix, iy);
       final hero = Offset(hx, hy - 34);
       final d = (ins - hero).distance;
-      if (d < 40) {
-        // he came down on it: falling, and his feet were above the bug's body
-        // before this step. The old test asked for vy > 120 at the moment of
-        // contact, but a bug standing on the ground means landing on the ground,
-        // and the ground has already set vy to 0 by now - so every real stomp
-        // fell through to the damage branch and the bug won.
-        final fromAbove = fallVy > 60 && prevHy <= iy + 8;
-        if (fromAbove) {
+      // A stomp is his feet coming down on the top of the bug, and it has to
+      // hold whatever the bug is doing that frame. The old test compared his
+      // previous feet against the bug's CENTRE plus 8, which only works for a
+      // bug standing flat on the ground: a hopper lifts itself 26 to 38 px, so
+      // his feet were never above that line when he landed on it and the frame
+      // fell through to the damage branch. That is the stomp that killed him.
+      // The window below is generous on purpose: within 70 px above the bug's
+      // top, within 16 px below it, and 46 px either side.
+      final bugTop = iy - 15.0;
+      final comingDown = fallVy > 0;
+      final stomp = comingDown &&
+          (hx - ix).abs() < 46 &&
+          hy >= bugTop - 70 &&
+          hy <= bugTop + 16 &&
+          prevHy <= bugTop + 24;
+      if (stomp || d < 40) {
+        if (stomp) {
           killed.add(i);
-          insSquash[i] = 0.30;
+          insSquash[i] = 0.24;
           // a beetle leaves its shell behind; a hopper does not
           if (kind == 0) shells.add(_Shell(ix, home.dy));
           vy = -420;
@@ -4981,6 +5033,7 @@ class GeidiGame extends FlameGame {
     // has one left, and only the last one ends the run
     lives--;
     hearts = lives; // the old health counter follows the lives, never stale
+    heartBlink = 2.2;
     dead = true;
     vx = 0;
     vy = 0;
@@ -4988,6 +5041,8 @@ class GeidiGame extends FlameGame {
     stickKnob = Offset.zero;
     banner = lives > 0 ? 'خسرت قلب' : 'خلصت';
     bannerT = 0;
+    // no tap: the level carries on by itself after a short beat
+    deathT = lives > 0 ? 1.1 : 1.6;
     invuln = 0; // the death frame is drawn normally, not mid-flash
     haptics.buzz(140);
   }
@@ -5058,7 +5113,8 @@ class GeidiGame extends FlameGame {
       default: // blockItem
         // a mushroom early in the level, the flower once he is deeper in
         pickups.add(
-            _Pickup(b.dx, b.dy - 52, -320, level.index >= 2 ? 5 : 4));
+            _Pickup(b.dx, b.dy - 56, -320, level.index >= 2 ? 5 : 4,
+                facingRight ? 90.0 : -90.0));
         _play('win', 0.4);
     }
   }
@@ -5089,7 +5145,8 @@ class GeidiGame extends FlameGame {
     opened.add(i);
     crateHit[i] = 0.5;
     _splinters(level.crates[i].dx, level.crates[i].dy, facingRight ? 1.0 : -1.0);
-    pickups.add(_Pickup(level.crates[i].dx, level.crates[i].dy - 46, -320, level.crateKind[i]));
+    pickups.add(_Pickup(level.crates[i].dx, level.crates[i].dy - 56, -320,
+        level.crateKind[i], facingRight ? 90.0 : -90.0));
   }
 
   void startLevel(int index, {double? at}) {
@@ -5101,6 +5158,9 @@ class GeidiGame extends FlameGame {
     lastSafeX = hx;
     checkpointX = hx;
     hearts = lives;
+    // he comes back with a moment of grace, so a bug standing at the checkpoint
+    // cannot kill him again before he has moved
+    invuln = 1.6;
     vx = 0;
     vy = 0;
     hearts = me.hearts;
@@ -5822,13 +5882,16 @@ class GeidiGame extends FlameGame {
       final ix = level.insects[i].dx +
           (insWobX[i] ?? 0.0) +
           (insOff[i] ?? 0.0);
-      final iy = level.insects[i].dy - (insLift[i] ?? 0.0);
       final squashed = (insSquash[i] ?? 0.0) > 0.0;
+      final iy = squashed
+          ? level.insects[i].dy
+          : level.insects[i].dy - (insLift[i] ?? 0.0);
       // face the way it is going: the whole bug is mirrored about its own
       // middle, so every leg and wing it already has points the right way
       c.save();
       if (squashed) {
-        // a stomped bug is pressed flat into the ground for a beat
+        // a stomped bug is pressed flat into the ground for a beat, and it is
+        // drawn on the ground line even if it died in the air
         c.translate(ix, level.insects[i].dy + 6);
         c.scale(1.35, 0.30);
         c.translate(-ix, -(level.insects[i].dy + 6));
@@ -8417,6 +8480,9 @@ class GeidiGame extends FlameGame {
     // the lives, top-left of the game view, drawn as hearts. The row is three
     // wide because that is how many he starts with.
     for (var i = 0; i < 3; i++) {
+      // the heart he just lost blinks where it used to be, so losing a life is
+      // something he sees happen and not a row that is quietly shorter
+      final justLost = i == lives && heartBlink > 0;
       final filled = i < lives;
       final ctr = Offset(72 + i * 40, 28 + insetTop);
       final path = _heartPath(ctr, 15);
@@ -8426,6 +8492,17 @@ class GeidiGame extends FlameGame {
             path,
             Paint()
               ..color = const Color(0xFF7E1414)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 2.4);
+      } else if (justLost) {
+        // it flashes red and fades, twice, so the eye catches which one went
+        final a = 0.35 + 0.65 * (0.5 + 0.5 * math.sin(t * 18.0));
+        c.drawPath(path,
+            Paint()..color = const Color(0xFFE23B3B).withValues(alpha: a));
+        c.drawPath(
+            path,
+            Paint()
+              ..color = const Color(0xAA7E1414)
               ..style = PaintingStyle.stroke
               ..strokeWidth = 2.4);
       } else {
