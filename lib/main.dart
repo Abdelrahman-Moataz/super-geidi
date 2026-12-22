@@ -234,21 +234,43 @@ class Save {
   /// Puts the dirty file on disk. Called at the flag, when a panel opens, and
   /// when the app leaves the foreground, so a kill from the switcher or a
   /// closed tab still finds everything he earned.
-  static Future<void> flush() async {
+  // Writes are queued one behind the other and the queue is what a caller
+  // awaits, so a save that is asked for twice cannot interleave, and a caller
+  // that waits really waits for the file instead of for the first three keys.
+  static Future<void> _writes = Future<void>.value();
+
+  static Future<void> flush() {
     final p = _p;
-    if (p == null || !_dirty) return;
+    if (p == null) return _writes;
+    if (!_dirty) return _writes;
     _dirty = false;
+    _writes = _writes.then((_) => _writeAll(p));
+    return _writes;
+  }
+
+  static Future<void> _writeAll(SharedPreferences p) async {
     try {
-      await p.setInt(_kStraw, Save.straw);
-      await p.setInt(_kOwned, Save.ownedMask);
-      await p.setInt(_kChar, Save.charIndex);
-      await p.setInt(_kDone, Save.doneMask);
-      await p.setInt(_kDone2, Save.done2Mask);
-      await p.setInt(_kDone3, Save.done3Mask);
-      await p.setInt(_kDone4, Save.done4Mask);
-      await p.setInt(_kDone5, Save.done5Mask);
-      await p.setBool(_kMusic, Save.musicOn);
-      await p.setInt(_kVer, saveVersion);
+      // one key at a time: a write that fails on this browser must not take
+      // the keys after it down with it, which is how a restored code arrived
+      // with its straw and characters but with every land still locked
+      Future<void> put(Future<bool> Function() w) async {
+        try {
+          await w();
+        } catch (_) {
+          _dirty = true;
+        }
+      }
+
+      await put(() => p.setInt(_kStraw, Save.straw));
+      await put(() => p.setInt(_kOwned, Save.ownedMask));
+      await put(() => p.setInt(_kChar, Save.charIndex));
+      await put(() => p.setInt(_kDone, Save.doneMask));
+      await put(() => p.setInt(_kDone2, Save.done2Mask));
+      await put(() => p.setInt(_kDone3, Save.done3Mask));
+      await put(() => p.setInt(_kDone4, Save.done4Mask));
+      await put(() => p.setInt(_kDone5, Save.done5Mask));
+      await put(() => p.setBool(_kMusic, Save.musicOn));
+      await put(() => p.setInt(_kVer, saveVersion));
     } catch (_) {
       // a write that failed leaves the values in memory for the next attempt
       _dirty = true;
