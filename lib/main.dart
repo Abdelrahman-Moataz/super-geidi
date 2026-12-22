@@ -50,8 +50,9 @@ class Save {
   ///     an existing mask, which is how a finished land 2 could pre-unlock it.
   static const int saveVersion = 2;
   static int version = 0;
-  // three levels to a land, and no more: anything above these bits is noise
-  static const int _landBits = 0x7;
+  // one bit per finished level, twenty levels to a land, and nothing above
+  // those bits means anything
+  static const int _landBits = 0xFFFFF;
 
   static int straw = 0;
   static int ownedMask = 1; // the first character is always his
@@ -89,16 +90,16 @@ class Save {
   static int get openCount => openCountFor(0);
 
   /// الترعة opens once he has finished the three levels of the field
-  static bool get canalOpen => !loaded || doneMask & 7 == 7;
+  static bool get canalOpen => !loaded || doneMask & _landBits == _landBits;
 
   /// الجرن opens once he has finished the three levels of الترعة
-  static bool get granOpen => !loaded || done2Mask & 7 == 7;
+  static bool get granOpen => !loaded || done2Mask & _landBits == _landBits;
 
   /// النخل opens once he has finished the three levels of الجرن
-  static bool get nakhlOpen => !loaded || done3Mask & 7 == 7;
+  static bool get nakhlOpen => !loaded || done3Mask & _landBits == _landBits;
 
   /// الصحراوي opens once he has finished the three levels of النخل
-  static bool get sahraOpen => !loaded || done4Mask & 7 == 7;
+  static bool get sahraOpen => !loaded || done4Mask & _landBits == _landBits;
 
   static bool _owns(int i) => (ownedMask & (1 << i)) != 0;
 
@@ -2015,7 +2016,107 @@ class Level {
 // ground, its canals, its platforms and its enemy mix are its own. A land with
 // no design yet stays قريبًا in the level select instead of opening a copy of
 // the field behind its name.
-const int fieldLevelCount = 3;
+// Twenty levels to a land, a hundred in all, and the last level of every land
+// is that land's boss. He asked for a hundred levels with a monster at the end
+// of each land, so the number here is the shape of the whole game.
+const int fieldLevelCount = 20;
+
+// ---- levels 4..20 of every land
+// The three hand-made levels of each land teach that land's one hazard; these
+// are the same parts, only more of them as the number goes up. A seeded
+// generator, so level 12 is the same level every time he opens it, on the
+// phone and on the web alike, and it never depends on what happened before.
+void _generatedLayout(Level lv) {
+  final n = (lv.index - 3).clamp(0, fieldLevelCount - 4); // 0..16
+  final rnd = math.Random(lv.land * 977 + lv.index * 131);
+  final len = 2300.0 + n * 55.0;
+  lv.endX = len;
+
+  // Only the field and the canal break the floor. The yard, the grove and the
+  // desert keep one long floor and put their danger on top of it, which is
+  // what those three levels are about.
+  if (lv.land <= 1) {
+    final gaps = 2 + (n / 4).floor();
+    final gapW = (lv.land == 1 ? 118.0 : 86.0) + n * 1.2;
+    final segLen = (len + 1150.0 - gaps * gapW) / (gaps + 1);
+    var x = -1150.0;
+    for (var i = 0; i <= gaps; i++) {
+      lv.ground.add([x, x + segLen]);
+      if (i < gaps) {
+        final g0 = x + segLen;
+        lv.water.add([g0, g0 + gapW]);
+        if (lv.land == 1) {
+          // the canal is crossed on planks that give way, the field on one
+          // platform over the water
+          _planksAcross(lv, g0, g0 + gapW, 3 + (n / 6).floor());
+        } else if (i.isEven) {
+          lv.platforms.add([g0 + gapW * 0.5, 448.0, 110.0]);
+        }
+        x = g0 + gapW;
+      }
+    }
+  } else {
+    lv.ground.add([-1150.0, len]);
+  }
+
+  // a crate or two on solid ground: a power-up early, something to spend it on
+  // later
+  final crates = 1 + (n / 6).floor();
+  for (var i = 0; i < crates; i++) {
+    final g = lv.ground[rnd.nextInt(lv.ground.length)];
+    final room = math.max(40.0, g[1] - g[0] - 200);
+    lv.crates.add(Offset(g[0] + 100 + rnd.nextDouble() * room, 410));
+    lv.crateKind.add(rnd.nextInt(4));
+  }
+
+  // the bugs: one more every three levels, spread across the floor. Only on
+  // the part of the floor he actually walks, never behind the start.
+  final bugs = math.min(3 + (n / 3).floor(), 8);
+  final walkable = lv.ground
+      .map((g) => [math.max(g[0], 260.0), g[1]])
+      .where((g) => g[1] - g[0] > 120)
+      .toList();
+  for (var i = 0; i < bugs && walkable.isNotEmpty; i++) {
+    final g = walkable[i % walkable.length];
+    final bx = g[0] + (g[1] - g[0]) * ((i + 1) / (bugs + 1));
+    lv.insects.add(Offset(bx, 542));
+    lv.insectKind.add(i % 3);
+  }
+
+  // the land's own hazard, in the amount its number asks for, and never
+  // behind him: the first one waits until he is properly in the level
+  final g0 = lv.ground.first;
+  final hz0 = math.max(g0[0], 300.0);
+  final room = g0[1] - hz0;
+  switch (lv.land) {
+    case 2: // الجرن: straw fires on the floor
+      final fires = 2 + (n / 4).floor();
+      for (var i = 0; i < fires; i++) {
+        lv.fires.add([
+          hz0 + 120 + (room - 400) * (i + 0.5) / fires,
+          92.0 + (n % 3) * 10.0,
+          rnd.nextDouble() * 2.2,
+        ]);
+      }
+      break;
+    case 3: // النخل: date clusters coming down out of the fronds
+      final drops = 3 + (n / 3).floor();
+      for (var i = 0; i < drops; i++) {
+        lv.drops.add([
+          hz0 + 120 + (room - 400) * (i + 0.5) / drops,
+          rnd.nextDouble() * 2.4,
+        ]);
+      }
+      break;
+    case 4: // الصحراوي: soft sand that pulls him under if he stops in it
+      final patches = 2 + (n / 4).floor();
+      for (var i = 0; i < patches; i++) {
+        final sx = hz0 + 160 + (room - 520) * (i + 0.5) / patches;
+        lv.sink.add([sx, sx + 110.0 + n * 2.0]);
+      }
+      break;
+  }
+}
 
 Level buildLevel(int index, [int land = 0]) {
   const groundY = 560.0;
@@ -2028,6 +2129,8 @@ Level buildLevel(int index, [int land = 0]) {
     _nakhlLayout(lv);
   } else if (land == 4) {
     _sahraLayout(lv);
+  } else if (index % fieldLevelCount > 2) {
+    _generatedLayout(lv);
   } else {
   switch (index % fieldLevelCount) {
     case 0:
@@ -2207,7 +2310,7 @@ Level buildLevel(int index, [int land = 0]) {
   }
   // The boss of this land, in front of the flag. Only the field has one so
   // far; the other lands come one at a time, each with its own fight.
-  if (index == 2 && (land == 0 || land == 1)) {
+  if (index == fieldLevelCount - 1 && (land == 0 || land == 1)) {
     lv.boss = true;
     lv.bossKind = land == 1 ? 1 : 0;
     // The arena is the fight: one flat floor, and nothing else on it. No pits
@@ -2260,6 +2363,10 @@ void _planksAcross(Level lv, double x0, double x1, int n) {
 // him under. It is the only hazard in the game that punishes stopping, and it
 // teaches itself because the pit under him grows while he stands still.
 void _sahraLayout(Level lv) {
+  if (lv.index % fieldLevelCount > 2) {
+    _generatedLayout(lv);
+    return;
+  }
   switch (lv.index % fieldLevelCount) {
     case 0:
       // مرحلة 1 — open sand, two soft patches, both wide enough that he has to
@@ -2357,6 +2464,10 @@ void _sahraLayout(Level lv) {
 // drop out of those fronds. The ground itself is mostly solid, so the land asks
 // him to watch the air while he runs, which none of the earlier lands did.
 void _nakhlLayout(Level lv) {
+  if (lv.index % fieldLevelCount > 2) {
+    _generatedLayout(lv);
+    return;
+  }
   switch (lv.index % fieldLevelCount) {
     case 0:
       // مرحلة 1 — long solid floor, two narrow cuts, three palms spaced so he
@@ -2521,6 +2632,10 @@ int _firePhase(double t, double off) {
 // on the yard floor. Each patch smokes before it burns and lies as ash after,
 // so the way through is to watch one cycle and then run on the ash.
 void _granLayout(Level lv) {
+  if (lv.index % fieldLevelCount > 2) {
+    _generatedLayout(lv);
+    return;
+  }
   switch (lv.index % fieldLevelCount) {
     case 0:
       // مرحلة 1 — wide open floor, two narrow cuts, three straw fires spaced
@@ -2651,6 +2766,10 @@ void _granLayout(Level lv) {
 
 void _canalLayout(Level lv) {
   const y = 560.0;
+  if (lv.index % fieldLevelCount > 2) {
+    _generatedLayout(lv);
+    return;
+  }
   switch (lv.index % fieldLevelCount) {
     case 0:
       // مرحلة 1 — two wide crossings, four planks each, banks long enough to

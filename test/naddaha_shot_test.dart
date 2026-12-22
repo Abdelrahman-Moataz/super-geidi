@@ -17,8 +17,9 @@ void main() {
     app.GeidiGame.audioEnabled = false;
     app.GamePage.homeEnabled = false;
     addTearDown(() => app.GamePage.homeEnabled = true);
-    await tester.pumpWidget(const MaterialApp(
-        home: app.GamePage(startLand: 1, startLevelIndex: 2)));
+    await tester.pumpWidget(MaterialApp(
+        home: app.GamePage(
+            startLand: 1, startLevelIndex: app.fieldLevelCount - 1)));
     await frames(tester, 4);
     final st = tester.state(find.byType(app.GamePage)) as dynamic;
     final g = st.game as app.GeidiGame;

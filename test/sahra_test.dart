@@ -88,9 +88,9 @@ void main() {
 
   testWidgets('الصحراوي opens only when النخل is finished', (tester) async {
     app.Save.loaded = true;
-    app.Save.done4Mask = 0x6;
+    app.Save.done4Mask = 0xFFFFE;
     expect(app.Save.sahraOpen, isFalse);
-    app.Save.done4Mask = 0x7;
+    app.Save.done4Mask = 0xFFFFF; // every level of the land before
     expect(app.Save.sahraOpen, isTrue);
     app.Save.done4Mask = 0;
     app.Save.loaded = false;

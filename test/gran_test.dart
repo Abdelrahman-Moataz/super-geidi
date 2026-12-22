@@ -83,7 +83,7 @@ void main() {
     app.Save.loaded = true;
     app.Save.done2Mask = 0x3;
     expect(app.Save.granOpen, isFalse, reason: 'two of three done is not done');
-    app.Save.done2Mask = 0x7;
+    app.Save.done2Mask = 0xFFFFF; // every level of the land before
     expect(app.Save.granOpen, isTrue, reason: 'all three of الترعة opens الجرن');
     app.Save.done2Mask = 0;
     app.Save.loaded = false;

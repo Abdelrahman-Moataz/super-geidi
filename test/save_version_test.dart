@@ -11,10 +11,10 @@ void main() {
       'sg.owned': 1,
       'sg.char': 0,
       'sg.done': 0x7,
-      // a land 2 mask with bits above the third level set: that is what an
-      // older or broken build could leave behind, and it must not pre-unlock
-      // anything in a land that comes later
-      'sg.done2': 0xFF,
+      // a land 2 mask with bits above the twentieth level set: that is what a
+      // broken build could leave behind, and it must not carry bits that mean
+      // nothing
+      'sg.done2': 0x1FFFFF,
     });
     await Save.load();
     print('SAVE version=${Save.version} done=${Save.doneMask} '
@@ -22,7 +22,11 @@ void main() {
     expect(Save.version, Save.saveVersion);
     expect(Save.straw, 40);
     expect(Save.doneMask, 0x7);
-    expect(Save.done2Mask, 0x7);
-    expect(Save.canalOpen, isTrue);
+    // twenty levels to a land, so the mask keeps its first twenty bits and
+    // drops what is above them
+    expect(Save.done2Mask, 0xFFFFF);
+    // seven finished levels out of the field's twenty no longer opens the
+    // canal: the land has thirteen more levels before its boss
+    expect(Save.canalOpen, isFalse);
   });
 }

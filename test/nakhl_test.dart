@@ -66,7 +66,7 @@ void main() {
     app.Save.loaded = true;
     app.Save.done3Mask = 0x3;
     expect(app.Save.nakhlOpen, isFalse);
-    app.Save.done3Mask = 0x7;
+    app.Save.done3Mask = 0xFFFFF; // every level of the land before
     expect(app.Save.nakhlOpen, isTrue);
     app.Save.done3Mask = 0;
     app.Save.loaded = false;
