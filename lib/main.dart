@@ -5018,6 +5018,18 @@ class GeidiGame extends FlameGame {
         _drawCanalBug(c, kind, ix, iy, t, i);
         continue;
       }
+      if (level.land == 2) {
+        _drawGranBug(c, kind, ix, iy, t, i);
+        continue;
+      }
+      if (level.land == 3) {
+        _drawNakhlBug(c, kind, ix, iy, t, i);
+        continue;
+      }
+      if (level.land == 4) {
+        _drawSahraBug(c, kind, ix, iy, t, i);
+        continue;
+      }
       if (kind == 2) {
         // a flyer: dark body, two wings beating, up where a jump can reach
         final flap = math.sin(t * 18.0 + i) * 6.0;
@@ -5089,91 +5101,196 @@ class GeidiGame extends FlameGame {
   // ---- the field's own bugs: a scarab, a grasshopper and a bee. Same three
   // behaviours as everywhere else, but the field has its own three creatures
   // now, in the field's colours, so a level never looks like another land.
+  // ---- insects -----------------------------------------------------------
+  // Fifteen bugs, three to a land, all built from the same few pieces: a soft
+  // shadow that sits them on the ground, a domed shell with a highlight, an eye
+  // with a catchlight, and one idle motion each so they read as alive at the
+  // small size they are actually drawn at. The shape and the palette change per
+  // land; the shadow, the highlight and the catchlight do not, and that is what
+  // makes the five sets feel like one set.
+  // One wing shape for every flying bug, so a bee's wing and a moth's wing look
+  // like they came from the same set: an oval, angled back, with one vein.
+  void _wing(Canvas c, Offset at, double w, double h, double angle, Paint fill,
+      Paint edge, Paint vein) {
+    c.save();
+    c.translate(at.dx, at.dy);
+    c.rotate(angle);
+    final r = Rect.fromCenter(center: Offset.zero, width: w, height: h);
+    c.drawOval(r, fill);
+    c.drawOval(r, edge);
+    c.drawLine(Offset(-w * 0.32, 0), Offset(w * 0.30, 0), vein);
+    c.restore();
+  }
+
+  void _bugShadow(Canvas c, double ix, double iy, double w) {
+    c.drawOval(
+        Rect.fromCenter(
+            center: Offset(ix, iy + 15), width: w, height: w * 0.20),
+        Paint()..color = const Color(0x38000000));
+  }
+
+  void _bugDome(Canvas c, Rect r, Color base, Color light, Color rim) {
+    c.drawOval(r, Paint()..color = base);
+    c.drawOval(
+        Rect.fromCenter(
+            center: Offset(r.center.dx - r.width * 0.10,
+                r.center.dy - r.height * 0.24),
+            width: r.width * 0.66,
+            height: r.height * 0.46),
+        Paint()..color = light);
+    c.drawOval(
+        r,
+        Paint()
+          ..color = rim
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.2);
+  }
+
+  void _bugEye(Canvas c, Offset p, double r, Color dark, {bool closed = false}) {
+    if (closed) {
+      c.drawLine(
+          p + Offset(-r * 1.1, 0),
+          p + Offset(r * 1.1, 0),
+          Paint()
+            ..color = dark
+            ..strokeWidth = 1.6
+            ..strokeCap = StrokeCap.round);
+      return;
+    }
+    c.drawCircle(p, r, Paint()..color = dark);
+    c.drawCircle(p + Offset(-r * 0.34, -r * 0.38), r * 0.40,
+        Paint()..color = const Color(0xFFFBF6E4));
+  }
+
+  // every bug blinks now and then, on its own rhythm
+  bool _blink(double t, int i) => math.sin(t * 1.1 + i * 2.3) > 0.988;
+
+  Paint _leg(Color col, [double w = 2.6]) => Paint()
+    ..color = col
+    ..strokeWidth = w
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round;
+
+  // ---- الحقل: a scarab, a grasshopper and a bee.
   void _drawFieldBug(Canvas c, int kind, double ix, double iy, double t, int i) {
     final step = math.sin(t * 14.0 + i) * 1.8;
+    final blink = _blink(t, i);
+    _bugShadow(c, ix, iy, kind == 2 ? 26 : 40);
     if (kind == 0) {
-      // a scarab: domed olive shell, horned head, short legs
-      final dark = Paint()..color = const Color(0xFF3F3D18);
-      final legP = Paint()
-        ..color = const Color(0xFF3F3D18)
-        ..strokeWidth = 2.4
-        ..strokeCap = StrokeCap.round;
+      // a scarab: domed olive shell with a seam and two ridges, a horned head,
+      // six legs that step, and a slow breath in the shell
+      final legP = _leg(const Color(0xFF3F3D18));
+      final breath = 1.0 + math.sin(t * 2.4 + i) * 0.02;
       for (var k = 0; k < 3; k++) {
-        final lx = ix - 12 + k * 9.0;
-        c.drawLine(Offset(lx, iy + 8),
+        final lx = ix - 13 + k * 9.0;
+        c.drawLine(Offset(lx, iy + 7),
             Offset(lx - 3, iy + 15 + (k.isEven ? step : -step)), legP);
+        c.drawLine(Offset(lx + 2, iy + 7),
+            Offset(lx + 5, iy + 15 + (k.isEven ? -step : step)), legP);
       }
-      c.drawOval(Rect.fromCenter(center: Offset(ix, iy), width: 40, height: 26),
-          Paint()..color = const Color(0xFF6B6A2E));
-      c.drawOval(
-          Rect.fromCenter(center: Offset(ix - 2, iy - 4), width: 30, height: 15),
-          Paint()..color = const Color(0xFF8A8A3C));
-      c.drawCircle(Offset(ix + 16, iy - 1), 7.5, dark);
-      c.drawLine(Offset(ix + 20, iy - 5), Offset(ix + 26, iy - 13),
+      _bugDome(
+          c,
+          Rect.fromCenter(
+              center: Offset(ix, iy),
+              width: 40 * breath,
+              height: 26 * breath),
+          const Color(0xFF6B6A2E),
+          const Color(0xFF8F8E45),
+          const Color(0xFF454418));
+      // the seam down the shell, and the ridge either side of it
+      c.drawLine(Offset(ix - 14, iy - 1), Offset(ix + 12, iy - 1),
           Paint()
-            ..color = const Color(0xFF2B2A10)
-            ..strokeWidth = 2.6
-            ..strokeCap = StrokeCap.round);
-      c.drawCircle(
-          Offset(ix + 17, iy - 4), 1.8, Paint()..color = const Color(0xFFF4ECC8));
-    } else if (kind == 1) {
-      // a grasshopper: long body, one thick folded hind leg, long antennae
-      final body = Paint()..color = const Color(0xFF5F9E34);
-      final dark = Paint()..color = const Color(0xFF3F7A22);
-      final legP = Paint()
-        ..color = const Color(0xFF3F7A22)
-        ..strokeWidth = 3.2
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round;
+            ..color = const Color(0xFF454418)
+            ..strokeWidth = 1.4);
+      for (final dx in [-6.0, 3.0]) {
+        c.drawLine(Offset(ix + dx, iy - 8), Offset(ix + dx + 1, iy + 5),
+            Paint()
+              ..color = const Color(0x55454418)
+              ..strokeWidth = 1.2);
+      }
+      c.drawCircle(Offset(ix + 17, iy - 1), 7.6,
+          Paint()..color = const Color(0xFF3F3D18));
       c.drawPath(
           Path()
-            ..moveTo(ix - 10, iy + 2)
-            ..lineTo(ix - 18, iy - 8)
+            ..moveTo(ix + 20, iy - 5)
+            ..lineTo(ix + 28, iy - 13)
+            ..lineTo(ix + 23, iy - 4)
+            ..close(),
+          Paint()..color = const Color(0xFF2B2A10));
+      _bugEye(c, Offset(ix + 18, iy - 3), 2.2, const Color(0xFF151407),
+          closed: blink);
+    } else if (kind == 1) {
+      // a grasshopper: long body with a pale stripe, one thick folded hind leg,
+      // two antennae that sway, and a wing case line
+      final legP = _leg(const Color(0xFF3F7A22), 3.2);
+      final sway = math.sin(t * 5.0 + i) * 2.4;
+      c.drawPath(
+          Path()
+            ..moveTo(ix - 10, iy + 1)
+            ..lineTo(ix - 19, iy - 8)
             ..lineTo(ix - 12, iy + 15),
           legP);
       c.drawOval(Rect.fromCenter(center: Offset(ix, iy), width: 38, height: 18),
-          body);
+          Paint()..color = const Color(0xFF5F9E34));
+      c.drawOval(
+          Rect.fromCenter(center: Offset(ix - 1, iy - 5), width: 26, height: 6),
+          Paint()..color = const Color(0xFF8DC45C));
       c.drawOval(
           Rect.fromCenter(center: Offset(ix - 2, iy - 3), width: 24, height: 7),
           Paint()..color = const Color(0xFFC9D98A));
-      c.drawCircle(Offset(ix + 15, iy - 4), 7, dark);
-      c.drawCircle(
-          Offset(ix + 17, iy - 6), 1.7, Paint()..color = const Color(0xFF152009));
-      final feeler = Paint()
-        ..color = const Color(0xFF3F7A22)
-        ..strokeWidth = 1.8
-        ..strokeCap = StrokeCap.round;
-      c.drawLine(Offset(ix + 18, iy - 9), Offset(ix + 28, iy - 18), feeler);
-      c.drawLine(Offset(ix + 16, iy - 10), Offset(ix + 24, iy - 20), feeler);
+      // the wing case, one line along the back
+      c.drawLine(Offset(ix - 14, iy + 1), Offset(ix + 8, iy - 1),
+          Paint()
+            ..color = const Color(0xFF3F7A22)
+            ..strokeWidth = 1.2);
+      c.drawCircle(Offset(ix + 15, iy - 4), 7.2,
+          Paint()..color = const Color(0xFF3F7A22));
+      _bugEye(c, Offset(ix + 17, iy - 5), 2.0, const Color(0xFF152009),
+          closed: blink);
+      final feeler = _leg(const Color(0xFF3F7A22), 1.8);
+      c.drawLine(Offset(ix + 19, iy - 9), Offset(ix + 29, iy - 18 + sway), feeler);
+      c.drawLine(Offset(ix + 17, iy - 10), Offset(ix + 24, iy - 21 + sway), feeler);
       c.drawLine(Offset(ix + 8, iy + 8), Offset(ix + 6, iy + 15), legP);
-      c.drawLine(Offset(ix - 2, iy + 8), Offset(ix - 4, iy + 15), legP);
+      c.drawLine(Offset(ix - 3, iy + 8), Offset(ix - 5, iy + 15), legP);
     } else {
-      // a bee: banded abdomen, fuzzy body, two wings
-      final flap = math.sin(t * 20.0 + i) * 3.0;
-      final wingFill = Paint()..color = const Color(0xF2F7F2E2);
+      // a bee: banded abdomen, fuzzy thorax, wings with a vein, a stinger, and
+      // wings that beat fast enough to blur the eye
+      final flap = math.sin(t * 26.0 + i) * 3.4;
+      final bob = math.sin(t * 4.0 + i) * 1.6;
+      final y = iy + bob;
+      final wingFill = Paint()..color = const Color(0xF2FFF8E4);
       final wingEdge = Paint()
         ..color = const Color(0x99B9C4C8)
         ..style = PaintingStyle.stroke
         ..strokeWidth = 1.1;
-      final w1 = Rect.fromCenter(
-          center: Offset(ix - 2, iy - 14 - flap), width: 24, height: 10);
-      final w2 = Rect.fromCenter(
-          center: Offset(ix + 9, iy - 12 - flap), width: 19, height: 8);
-      c.drawOval(w1, wingFill);
-      c.drawOval(w1, wingEdge);
-      c.drawOval(w2, wingFill);
-      c.drawOval(w2, wingEdge);
-      c.drawOval(
-          Rect.fromCenter(center: Offset(ix - 7, iy), width: 24, height: 16),
+      final vein = Paint()
+        ..color = const Color(0x66B9C4C8)
+        ..strokeWidth = 0.9;
+      _wing(c, Offset(ix - 4, y - 14 - flap), 26, 9, -0.55, wingFill, wingEdge, vein);
+      _wing(c, Offset(ix + 5, y - 11 - flap), 20, 8, -0.30, wingFill, wingEdge, vein);
+      c.drawOval(Rect.fromCenter(center: Offset(ix - 7, y), width: 24, height: 16),
           Paint()..color = const Color(0xFFF2C23A));
       for (final dx in [-13.0, -7.0, -1.0]) {
-        c.drawRect(Rect.fromLTWH(ix + dx, iy - 8, 3.2, 16),
+        c.drawRect(Rect.fromLTWH(ix + dx, y - 8, 3.2, 16),
             Paint()..color = const Color(0xFF2F2410));
       }
-      c.drawCircle(Offset(ix + 10, iy - 1), 7.5, Paint()..color = const Color(0xFF2F2410));
-      c.drawCircle(
-          Offset(ix + 12, iy - 3), 1.7, Paint()..color = const Color(0xFFF9F3D8));
-      c.drawLine(Offset(ix - 19, iy + 1), Offset(ix - 25, iy + 2),
+      c.drawOval(Rect.fromCenter(center: Offset(ix + 7, y - 1), width: 19, height: 17),
+          Paint()..color = const Color(0xFF8A6A2A));
+      c.drawOval(Rect.fromCenter(center: Offset(ix + 6, y - 5), width: 12, height: 7),
+          Paint()..color = const Color(0xFFB08A3A));
+      // the fur on its back: three short hairs
+      for (final d in [-4.0, 0.0, 4.0]) {
+        c.drawLine(Offset(ix + 7 + d, y - 9), Offset(ix + 8 + d, y - 13),
+            Paint()
+              ..color = const Color(0xFF3A2C10)
+              ..strokeWidth = 1.3
+              ..strokeCap = StrokeCap.round);
+      }
+      c.drawCircle(Offset(ix + 12, y - 1), 7.4,
+          Paint()..color = const Color(0xFF2F2410));
+      _bugEye(c, Offset(ix + 13, y - 3), 2.1, const Color(0xFF100D05),
+          closed: blink);
+      c.drawLine(Offset(ix - 19, y + 1), Offset(ix - 26, y + 2),
           Paint()
             ..color = const Color(0xFF2F2410)
             ..strokeWidth = 2.4
@@ -5181,16 +5298,16 @@ class GeidiGame extends FlameGame {
     }
   }
 
-  // ---- the canal's own bugs: a water spider, a frog and a dragonfly.
+  // ---- الترعة: a water spider, a frog and a dragonfly.
   void _drawCanalBug(Canvas c, int kind, double ix, double iy, double t, int i) {
+    final blink = _blink(t, i);
+    _bugShadow(c, ix, iy, kind == 2 ? 24 : 42);
     if (kind == 0) {
-      // a water spider: flat dark body, eight legs splayed out
-      final legP = Paint()
-        ..color = const Color(0xFF26404F)
-        ..strokeWidth = 2.2
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round;
+      // a water spider: flat dark body with a lighter carapace, eight legs with
+      // knees, and two front legs that feel the air in front of it
+      final legP = _leg(const Color(0xFF26404F), 2.2);
       final sway = math.sin(t * 9.0 + i) * 1.6;
+      final feel = math.sin(t * 2.6 + i) * 3.0;
       for (var k = 0; k < 4; k++) {
         for (final side in [-1.0, 1.0]) {
           final hx = ix + side * (4 + k * 4.0);
@@ -5204,21 +5321,32 @@ class GeidiGame extends FlameGame {
               legP);
         }
       }
-      c.drawOval(Rect.fromCenter(center: Offset(ix, iy), width: 30, height: 17),
-          Paint()..color = const Color(0xFF2F4D63));
-      c.drawCircle(Offset(ix + 13, iy - 1), 6, Paint()..color = const Color(0xFF3F6B7A));
-      c.drawCircle(
-          Offset(ix + 15, iy - 3), 1.6, Paint()..color = const Color(0xFF0D1A1F));
-      c.drawCircle(
-          Offset(ix + 11, iy - 4), 1.6, Paint()..color = const Color(0xFF0D1A1F));
+      // the two feelers, out in front, always moving
+      for (final side in [-1.0, 1.0]) {
+        c.drawPath(
+            Path()
+              ..moveTo(ix + 8, iy - 2)
+              ..lineTo(ix + 20, iy - 10 + side * feel)
+              ..lineTo(ix + 28, iy - 4 + side * feel),
+            _leg(const Color(0xFF26404F), 1.8));
+      }
+      _bugDome(
+          c,
+          Rect.fromCenter(center: Offset(ix - 2, iy + 1), width: 30, height: 17),
+          const Color(0xFF2F4D63),
+          const Color(0xFF43708A),
+          const Color(0xFF1E3444));
+      c.drawOval(Rect.fromCenter(center: Offset(ix + 13, iy - 1), width: 13, height: 12),
+          Paint()..color = const Color(0xFF3F6B7A));
+      _bugEye(c, Offset(ix + 15, iy - 3), 1.9, const Color(0xFF0D1A1F),
+          closed: blink);
+      c.drawCircle(Offset(ix + 18, iy - 2), 1.1, Paint()..color = const Color(0xFF9FC3D0));
     } else if (kind == 1) {
-      // a frog: wide squat body, eyes on top, back legs folded
+      // a frog: wide squat body with mottling, eyes on top, folded back legs with
+      // toes, and a throat that pulses as it breathes
       final body = Paint()..color = const Color(0xFF3F7A5A);
-      final legP = Paint()
-        ..color = const Color(0xFF2C5C42)
-        ..strokeWidth = 3.4
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round;
+      final legP = _leg(const Color(0xFF2C5C42), 3.4);
+      final pulse = 1.0 + math.sin(t * 3.4 + i) * 0.10;
       for (final side in [-1.0, 1.0]) {
         c.drawPath(
             Path()
@@ -5226,16 +5354,29 @@ class GeidiGame extends FlameGame {
               ..lineTo(ix + side * 20, iy + 10)
               ..lineTo(ix + side * 14, iy + 16),
             legP);
+        c.drawLine(Offset(ix + side * 14, iy + 16),
+            Offset(ix + side * 17, iy + 17), legP);
       }
       c.drawOval(Rect.fromCenter(center: Offset(ix, iy + 3), width: 40, height: 20),
           body);
-      c.drawOval(
-          Rect.fromCenter(center: Offset(ix, iy - 3), width: 28, height: 12),
+      // mottling: three darker patches on the back
+      for (final d in [const Offset(-10, 0), const Offset(0, 2), const Offset(9, -1)]) {
+        c.drawOval(
+            Rect.fromCenter(
+                center: Offset(ix + d.dx, iy + 3 + d.dy), width: 9, height: 6),
+            Paint()..color = const Color(0xFF316249));
+      }
+      c.drawOval(Rect.fromCenter(center: Offset(ix, iy - 3), width: 28, height: 12),
           Paint()..color = const Color(0xFF4E8F6A));
+      // the throat, pulsing under the chin
+      c.drawOval(
+          Rect.fromCenter(
+              center: Offset(ix + 2, iy + 9), width: 14, height: 8 * pulse),
+          Paint()..color = const Color(0xFFD8E9B8));
       for (final side in [-1.0, 1.0]) {
         c.drawCircle(Offset(ix + side * 9, iy - 9), 5, body);
-        c.drawCircle(Offset(ix + side * 9, iy - 10), 2.6,
-            Paint()..color = const Color(0xFF0D1A12));
+        _bugEye(c, Offset(ix + side * 9, iy - 10), 2.6, const Color(0xFF0D1A12),
+            closed: blink);
       }
       c.drawArc(Rect.fromCenter(center: Offset(ix, iy + 6), width: 14, height: 8),
           0.2, 2.7, false,
@@ -5244,34 +5385,490 @@ class GeidiGame extends FlameGame {
             ..style = PaintingStyle.stroke
             ..strokeWidth = 1.6);
     } else {
-      // a dragonfly: thin long body, four long wings
-      final flap = math.sin(t * 22.0 + i) * 2.5;
-      final wing = Paint()..color = const Color(0x77DFF3FF);
-      c.drawOval(
-          Rect.fromCenter(
-              center: Offset(ix - 2, iy - 8 - flap), width: 34, height: 8),
-          wing);
-      c.drawOval(
-          Rect.fromCenter(
-              center: Offset(ix - 2, iy + 6 + flap), width: 30, height: 7),
-          wing);
-      c.drawLine(Offset(ix + 12, iy), Offset(ix - 18, iy + 2),
-          Paint()
-            ..color = const Color(0xFF3F6B7A)
-            ..strokeWidth = 4
-            ..strokeCap = StrokeCap.round);
-      c.drawCircle(Offset(ix + 14, iy - 1), 5.5,
+      // a dragonfly: a segmented abdomen, two pairs of long wings, big compound
+      // eyes, six legs tucked up, and a tip that flicks as it hovers
+      final flap = math.sin(t * 30.0 + i) * 2.5;
+      final flick = math.sin(t * 5.0 + i) * 2.0;
+      final wing = Paint()..color = const Color(0x99DFF3FF);
+      final wingEdge = Paint()
+        ..color = const Color(0x55A8CFE0)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0;
+      final vein = Paint()
+        ..color = const Color(0x55A8CFE0)
+        ..strokeWidth = 0.9;
+      final wings = [
+        Rect.fromCenter(
+            center: Offset(ix - 2, iy - 8 - flap), width: 34, height: 8),
+        Rect.fromCenter(
+            center: Offset(ix - 2, iy + 6 + flap), width: 30, height: 7),
+        Rect.fromCenter(
+            center: Offset(ix + 6, iy - 7 - flap), width: 26, height: 7),
+        Rect.fromCenter(
+            center: Offset(ix + 6, iy + 5 + flap), width: 24, height: 6),
+      ];
+      for (final r in wings) {
+        c.drawOval(r, wing);
+        c.drawOval(r, wingEdge);
+        c.drawLine(Offset(r.left + 3, r.center.dy), Offset(r.right - 3, r.center.dy), vein);
+      }
+      // abdomen: three segments, the last one flicking
+      for (var k = 0; k < 3; k++) {
+        c.drawOval(
+            Rect.fromCenter(
+                center: Offset(ix - 8 - k * 7.0, iy + 1 + (k == 2 ? flick : 0)),
+                width: 11,
+                height: 6.5 - k * 0.8),
+            Paint()..color = k.isEven ? const Color(0xFF3F6B7A) : const Color(0xFF2F4D63));
+      }
+      c.drawOval(Rect.fromCenter(center: Offset(ix + 12, iy - 1), width: 15, height: 13),
           Paint()..color = const Color(0xFF2F4D63));
-      c.drawCircle(
-          Offset(ix + 16, iy - 2), 1.5, Paint()..color = const Color(0xFF0D1A1F));
-      final legP = Paint()
-        ..color = const Color(0xFF2F4D63)
-        ..strokeWidth = 1.6
-        ..strokeCap = StrokeCap.round;
+      for (final side in [-1.0, 1.0]) {
+        c.drawCircle(Offset(ix + 14, iy - 4 + side * 3.2), 4.2,
+            Paint()..color = const Color(0xFF3F7F96));
+        _bugEye(c, Offset(ix + 15, iy - 4 + side * 3.2), 2.0,
+            const Color(0xFF0D1A1F), closed: blink);
+      }
+      final legP = _leg(const Color(0xFF2F4D63), 1.6);
       for (var k = 0; k < 3; k++) {
         c.drawLine(Offset(ix - 2 - k * 5.0, iy + 2), Offset(ix - 4 - k * 5.0, iy + 9),
             legP);
       }
+    }
+  }
+
+  // ---- الجرن: a scorpion, a cricket and a moth.
+  void _drawGranBug(Canvas c, int kind, double ix, double iy, double t, int i) {
+    final step = math.sin(t * 14.0 + i) * 1.8;
+    final blink = _blink(t, i);
+    _bugShadow(c, ix, iy, kind == 2 ? 24 : 42);
+    if (kind == 0) {
+      // a scorpion: a tapered body with a plated back, eight legs, two pincers
+      // held out in front, and one continuous tail that curves up over the body
+      // with the red sting hanging over its head
+      final legP = _leg(const Color(0xFF6B4320), 2.2);
+      final lift = math.sin(t * 3.0 + i) * 1.5;
+      final open = math.sin(t * 2.2 + i) * 2.0;
+      for (var k = 0; k < 4; k++) {
+        final lx = ix - 12 + k * 6.0;
+        final sway = k.isEven ? step : -step;
+        c.drawLine(Offset(lx, iy + 5), Offset(lx - 5, iy + 14 + sway), legP);
+      }
+      // the tail, one stroke from the back of the body up and over, so it reads
+      // as a tail and not as a stack of loose beads
+      final tailP = Paint()
+        ..color = const Color(0xFF7A4C22)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 5.4
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round;
+      final tail = Path()
+        ..moveTo(ix - 17, iy - 1)
+        ..quadraticBezierTo(ix - 27, iy - 12 - lift, ix - 22, iy - 25 - lift)
+        ..quadraticBezierTo(ix - 17, iy - 34 - lift, ix - 8, iy - 32 - lift);
+      c.drawPath(tail, tailP);
+      // the tail's segments: two short cuts across the stroke, so it reads as
+      // a plated tail instead of one bent wire
+      final segP = Paint()
+        ..color = const Color(0xFF5E3A18)
+        ..strokeWidth = 1.4;
+      c.drawLine(Offset(ix - 29, iy - 17 - lift), Offset(ix - 21, iy - 10 - lift), segP);
+      c.drawLine(Offset(ix - 25, iy - 28 - lift), Offset(ix - 17, iy - 24 - lift), segP);
+      // the sting: a bulb with a point hanging forward over the head
+      c.drawCircle(Offset(ix - 6, iy - 33 - lift), 4.0,
+          Paint()..color = const Color(0xFFC2542A));
+      c.drawPath(
+          Path()
+            ..moveTo(ix - 4, iy - 36 - lift)
+            ..lineTo(ix + 3, iy - 33 - lift)
+            ..lineTo(ix - 4, iy - 30 - lift)
+            ..close(),
+          Paint()..color = const Color(0xFFC2542A));
+      c.drawCircle(Offset(ix - 7, iy - 34 - lift), 1.5,
+          Paint()..color = const Color(0xFFE08A5A));
+      // the body: wide at the front, narrowing to the tail
+      c.drawOval(Rect.fromCenter(center: Offset(ix - 6, iy + 1), width: 30, height: 17),
+          Paint()..color = const Color(0xFF8A5A2B));
+      c.drawOval(Rect.fromCenter(center: Offset(ix + 4, iy - 1), width: 26, height: 20),
+          Paint()..color = const Color(0xFF96632E));
+      c.drawOval(
+          Rect.fromCenter(center: Offset(ix + 2, iy - 6), width: 18, height: 8),
+          Paint()..color = const Color(0xFFA8703A));
+      // the plated back: two arcs across the abdomen
+      for (final dx in [-12.0, -6.0]) {
+        c.drawArc(
+            Rect.fromCenter(center: Offset(ix + dx, iy + 1), width: 8, height: 16),
+            -1.2, 2.4, false,
+            Paint()
+              ..color = const Color(0xFF5E3A18)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 1.2);
+      }
+      // the pincers: one out in front of the head, one under it, each a fat palm
+      // with two short fingers held apart, and they close a little as it walks
+      for (final side in [-1.0, 1.0]) {
+        final py = iy - 4 + side * 8;
+        final px = ix + 16;
+        // the arm out of the body, then the claw on the end of it
+        c.drawLine(Offset(ix + 6, iy + 1 + side * 4), Offset(px, py),
+            _leg(const Color(0xFF8A5A2B), 5.0));
+        c.drawOval(Rect.fromCenter(center: Offset(px, py), width: 13, height: 11),
+            Paint()..color = const Color(0xFF8A5A2B));
+        c.drawOval(
+            Rect.fromCenter(center: Offset(px + 1, py - 2), width: 8, height: 6),
+            Paint()..color = const Color(0xFFA8703A));
+        final gap = 2.2 + open * 0.7;
+        c.drawLine(Offset(px + 4, py - 2),
+            Offset(px + 11, py - gap), _leg(const Color(0xFF6B4320), 3.2));
+        c.drawLine(Offset(px + 4, py + 2),
+            Offset(px + 11, py + gap), _leg(const Color(0xFF6B4320), 3.2));
+      }
+      // the other four legs, so it is not standing on four
+      for (var k = 0; k < 2; k++) {
+        c.drawLine(Offset(ix - 2 + k * 8.0, iy + 6),
+            Offset(ix - 6 + k * 8.0, iy + 15 - step), legP);
+      }
+      for (final side in [-1.0, 1.0]) {
+        _bugEye(c, Offset(ix + 13, iy - 4 + side * 3.4), 1.7,
+            const Color(0xFF2B1A0C), closed: blink);
+      }
+    } else if (kind == 1) {
+      // a cricket: brown, longer than a grasshopper, antennae twice its body,
+      // a wing case with a seam, and a hind leg with a knee
+      final body = Paint()..color = const Color(0xFF6B4320);
+      final legP = _leg(const Color(0xFF5A3719), 3.0);
+      final sway = math.sin(t * 4.4 + i) * 3.0;
+      final bob = math.sin(t * 3.0 + i) * 1.2;
+      c.drawPath(
+          Path()
+            ..moveTo(ix - 8, iy + 2 + bob)
+            ..lineTo(ix - 17, iy - 9)
+            ..lineTo(ix - 9, iy + 15),
+          legP);
+      c.drawOval(Rect.fromCenter(center: Offset(ix, iy + bob), width: 36, height: 16),
+          body);
+      c.drawOval(
+          Rect.fromCenter(center: Offset(ix - 2, iy - 3 + bob), width: 24, height: 7),
+          Paint()..color = const Color(0xFF8E6136));
+      c.drawLine(Offset(ix - 14, iy + 1 + bob), Offset(ix + 8, iy - 1 + bob),
+          Paint()
+            ..color = const Color(0xFF4A2C12)
+            ..strokeWidth = 1.2);
+      c.drawCircle(Offset(ix + 15, iy - 3 + bob), 6.6,
+          Paint()..color = const Color(0xFF4A2C12));
+      _bugEye(c, Offset(ix + 17, iy - 5 + bob), 2.0, const Color(0xFFF4ECC8),
+          closed: blink);
+      final feeler = _leg(const Color(0xFF5A3719), 1.6);
+      c.drawLine(Offset(ix + 19, iy - 7 + bob), Offset(ix + 34, iy - 20 + sway), feeler);
+      c.drawLine(Offset(ix + 18, iy - 8 + bob), Offset(ix + 30, iy - 25 + sway), feeler);
+      c.drawLine(Offset(ix + 6, iy + 7), Offset(ix + 4, iy + 14), legP);
+      c.drawLine(Offset(ix - 4, iy + 7), Offset(ix - 6, iy + 14), legP);
+    } else {
+      // a moth: pale wide wings with a darker edge and two eyespots, a furry
+      // body, feathery antennae, wings beating slowly
+      final flap = math.sin(t * 11.0 + i) * 3.2;
+      // a warm tan, not cream: cream wings disappear against this land's pale
+      // sky, and a flyer he cannot see is worse than no flyer at all
+      final wing = Paint()..color = const Color(0xFFE4CF9C);
+      final edge = Paint()
+        ..color = const Color(0xFF8F6E36)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.6;
+      _wing(c, Offset(ix - 13, iy - 6 - flap), 27, 20, -0.28, wing, edge, edge);
+      _wing(c, Offset(ix + 12, iy - 6 - flap), 25, 19, 0.28, wing, edge, edge);
+      for (final side in [-1.0, 1.0]) {
+        c.drawCircle(Offset(ix + side * 13, iy - 6 - flap), 3.2,
+            Paint()..color = const Color(0xFF8F6E36));
+      }
+      c.drawOval(Rect.fromCenter(center: Offset(ix, iy), width: 12, height: 22),
+          Paint()..color = const Color(0xFF7A4A1E));
+      for (final dy in [-3.0, 2.0, 7.0]) {
+        c.drawLine(Offset(ix - 5, iy + dy), Offset(ix + 5, iy + dy),
+            Paint()
+              ..color = const Color(0xFF6B4320)
+              ..strokeWidth = 1.2);
+      }
+      c.drawCircle(Offset(ix, iy - 13), 5,
+          Paint()..color = const Color(0xFF6B4320));
+      final feeler = _leg(const Color(0xFF6B4320), 1.5);
+      final sway = math.sin(t * 4.0 + i) * 1.6;
+      c.drawLine(Offset(ix - 2, iy - 17), Offset(ix - 10, iy - 25 + sway), feeler);
+      c.drawLine(Offset(ix + 2, iy - 17), Offset(ix + 10, iy - 25 + sway), feeler);
+      _bugEye(c, Offset(ix - 2, iy - 14), 1.8, const Color(0xFF2B1A0C),
+          closed: blink);
+      _bugEye(c, Offset(ix + 2, iy - 14), 1.8, const Color(0xFF2B1A0C),
+          closed: blink);
+    }
+  }
+
+  // ---- النخل: a palm weevil, a locust and a bat.
+  void _drawNakhlBug(Canvas c, int kind, double ix, double iy, double t, int i) {
+    final step = math.sin(t * 14.0 + i) * 1.8;
+    final blink = _blink(t, i);
+    _bugShadow(c, ix, iy, kind == 2 ? 24 : 42);
+    if (kind == 0) {
+      // a palm weevil: a long snout with a knob on the end, a hard shell with
+      // ridges, six legs, and a snout that dips as it walks
+      final legP = _leg(const Color(0xFF4A3A18), 2.2);
+      final dip = math.sin(t * 6.0 + i) * 1.4;
+      for (var k = 0; k < 3; k++) {
+        final lx = ix - 12 + k * 10.0;
+        c.drawLine(Offset(lx, iy + 6),
+            Offset(lx - 3, iy + 14 + (k.isEven ? step : -step)), legP);
+        c.drawLine(Offset(lx + 4, iy + 6),
+            Offset(lx + 7, iy + 14 + (k.isEven ? -step : step)), legP);
+      }
+      _bugDome(
+          c,
+          Rect.fromCenter(center: Offset(ix - 4, iy), width: 40, height: 22),
+          const Color(0xFF8C6A34),
+          const Color(0xFFA98449),
+          const Color(0xFF4A3A18));
+      for (final dx in [-16.0, -8.0, 0.0]) {
+        c.drawLine(Offset(ix + dx, iy - 9), Offset(ix + dx, iy + 9),
+            Paint()
+              ..color = const Color(0xFF4A3A18)
+              ..strokeWidth = 1.8);
+      }
+      c.drawCircle(Offset(ix + 15, iy - 1), 7.2,
+          Paint()..color = const Color(0xFF4A3A18));
+      c.drawLine(Offset(ix + 20, iy + 1 + dip), Offset(ix + 31, iy + 7 + dip),
+          Paint()
+            ..color = const Color(0xFF4A3A18)
+            ..strokeWidth = 3.0
+            ..strokeCap = StrokeCap.round);
+      c.drawCircle(Offset(ix + 31, iy + 7 + dip), 2.4,
+          Paint()..color = const Color(0xFF3A2C10));
+      _bugEye(c, Offset(ix + 16, iy - 4), 2.0, const Color(0xFFF4ECC8),
+          closed: blink);
+    } else if (kind == 1) {
+      // a locust: longer and darker green than the field's grasshopper, with a
+      // pale stripe, a pointed head and a hind leg with a knee
+      final body = Paint()..color = const Color(0xFF4E7A2A);
+      final legP = _leg(const Color(0xFF33541A), 3.2);
+      final sway = math.sin(t * 4.8 + i) * 2.6;
+      c.drawPath(
+          Path()
+            ..moveTo(ix - 12, iy + 2)
+            ..lineTo(ix - 22, iy - 9)
+            ..lineTo(ix - 13, iy + 15),
+          legP);
+      c.drawOval(Rect.fromCenter(center: Offset(ix, iy), width: 44, height: 17),
+          body);
+      c.drawOval(
+          Rect.fromCenter(center: Offset(ix - 2, iy - 4), width: 30, height: 5),
+          Paint()..color = const Color(0xFFB9D48A));
+      c.drawPath(
+          Path()
+            ..moveTo(ix + 14, iy - 7)
+            ..lineTo(ix + 25, iy - 3)
+            ..lineTo(ix + 14, iy + 4)
+            ..close(),
+          body);
+      _bugEye(c, Offset(ix + 18, iy - 3), 2.0, const Color(0xFF152009),
+          closed: blink);
+      final feeler = _leg(const Color(0xFF33541A), 1.8);
+      c.drawLine(Offset(ix + 22, iy - 6), Offset(ix + 33, iy - 15 + sway), feeler);
+      c.drawLine(Offset(ix + 20, iy - 7), Offset(ix + 28, iy - 18 + sway), feeler);
+      c.drawLine(Offset(ix + 6, iy + 7), Offset(ix + 4, iy + 14), legP);
+      c.drawLine(Offset(ix - 4, iy + 7), Offset(ix - 6, iy + 14), legP);
+      c.drawLine(Offset(ix - 14, iy + 1), Offset(ix + 8, iy - 1),
+          Paint()
+            ..color = const Color(0xFF33541A)
+            ..strokeWidth = 1.1);
+    } else {
+      // a bat: dark green wings with finger lines, a small furry body, two ears
+      // that twitch, and a wingbeat that is slower than the insects' buzz
+      final flap = math.sin(t * 13.0 + i) * 7.0;
+      final ear = math.sin(t * 7.0 + i) * 1.4;
+      final wing = Paint()..color = const Color(0xFF2F4A2A);
+      final wingLine = Paint()
+        ..color = const Color(0xFF223A20)
+        ..strokeWidth = 1.3;
+      final bodyP = Paint()..color = const Color(0xFF3B3327);
+      c.drawPath(
+          Path()
+            ..moveTo(ix - 2, iy)
+            ..lineTo(ix - 27, iy - 7 - flap)
+            ..lineTo(ix - 21, iy + 8 + flap * 0.4)
+            ..lineTo(ix - 8, iy + 6)
+            ..close(),
+          wing);
+      c.drawPath(
+          Path()
+            ..moveTo(ix + 2, iy)
+            ..lineTo(ix + 27, iy - 7 - flap)
+            ..lineTo(ix + 21, iy + 8 + flap * 0.4)
+            ..lineTo(ix + 8, iy + 6)
+            ..close(),
+          wing);
+      for (final side in [-1.0, 1.0]) {
+        c.drawLine(Offset(ix + side * 4, iy),
+            Offset(ix + side * 22, iy - 5 - flap * 0.85), wingLine);
+        c.drawLine(Offset(ix + side * 4, iy + 1),
+            Offset(ix + side * 19, iy + 6 + flap * 0.3), wingLine);
+      }
+      c.drawOval(Rect.fromCenter(center: Offset(ix, iy + 1), width: 16, height: 18),
+          bodyP);
+      for (final side in [-1.0, 1.0]) {
+        c.drawPath(
+            Path()
+              ..moveTo(ix + side * 4, iy - 7)
+              ..lineTo(ix + side * (8 + ear), iy - 15 - ear)
+              ..lineTo(ix + side * 10, iy - 6)
+              ..close(),
+            bodyP);
+        _bugEye(c, Offset(ix + side * 4, iy - 4), 1.9, const Color(0xFFF4ECC8),
+            closed: blink);
+      }
+      // the two little fangs, because it is a bat and he will look for them
+      for (final side in [-1.0, 1.0]) {
+        c.drawLine(Offset(ix + side * 2.4, iy + 8), Offset(ix + side * 2.4, iy + 11),
+            Paint()
+              ..color = const Color(0xFFF4ECC8)
+              ..strokeWidth = 1.6);
+      }
+    }
+  }
+
+  // ---- الحد الصحراوي: a sand lizard, a jerboa and a sand wasp. All three are
+  // darker than the sand they stand on: a pale bug on pale sand is a hazard he
+  // cannot see.
+  void _drawSahraBug(Canvas c, int kind, double ix, double iy, double t, int i) {
+    final step = math.sin(t * 14.0 + i) * 1.8;
+    final blink = _blink(t, i);
+    _bugShadow(c, ix, iy, kind == 2 ? 24 : 40);
+    if (kind == 0) {
+      // a sand lizard: long and low, a tail that swings, four legs out to the
+      // sides, and dark spots along its back
+      final body = Paint()..color = const Color(0xFFA9793C);
+      final dark = Paint()..color = const Color(0xFF7A5325);
+      final legP = _leg(const Color(0xFF7A5325), 2.6);
+      final swing = math.sin(t * 3.6 + i) * 3.0;
+      for (final side in [-1.0, 1.0]) {
+        c.drawLine(Offset(ix - 8, iy + 3),
+            Offset(ix - 13 + side * 2, iy + 12 + side * step), legP);
+        c.drawLine(Offset(ix + 8, iy + 3),
+            Offset(ix + 5 + side * 2, iy + 12 - side * step), legP);
+      }
+      c.drawPath(
+          Path()
+            ..moveTo(ix - 18, iy)
+            ..quadraticBezierTo(ix - 28, iy - 4 + swing, ix - 36, iy - 1 + swing)
+            ..lineTo(ix - 30, iy + 4)
+            ..close(),
+          dark);
+      c.drawOval(Rect.fromCenter(center: Offset(ix - 4, iy), width: 34, height: 13),
+          body);
+      for (final d in [const Offset(-10, -1), const Offset(-2, 1), const Offset(6, -1)]) {
+        c.drawCircle(Offset(ix + d.dx, iy + d.dy), 1.9, dark);
+      }
+      c.drawOval(Rect.fromCenter(center: Offset(ix + 13, iy - 1), width: 18, height: 11),
+          body);
+      c.drawLine(Offset(ix + 21, iy + 1), Offset(ix + 25, iy + 3),
+          Paint()
+            ..color = const Color(0xFF7A5325)
+            ..strokeWidth = 1.4);
+      _bugEye(c, Offset(ix + 16, iy - 3), 2.1, const Color(0xFF221606),
+          closed: blink);
+    } else if (kind == 1) {
+      // a jerboa: round body, two long ears that twitch, a tail with a tuft that
+      // swings, whiskers, and the big back foot it hops on
+      final body = Paint()..color = const Color(0xFFB98F4E);
+      final dark = Paint()..color = const Color(0xFF7A5325);
+      final legP = _leg(const Color(0xFF7A5325), 3.0);
+      final sway = math.sin(t * 6.0 + i) * 2.0;
+      final twitch = math.sin(t * 8.0 + i) * 1.6;
+      c.drawPath(
+          Path()
+            ..moveTo(ix - 14, iy + 4)
+            ..lineTo(ix - 30, iy - 4 + sway)
+            ..lineTo(ix - 34, iy + 4 + sway),
+          Paint()
+            ..color = const Color(0xFF7A5325)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 2.4
+            ..strokeCap = StrokeCap.round
+            ..strokeJoin = StrokeJoin.round);
+      c.drawCircle(Offset(ix - 34, iy + 4 + sway), 3.4, dark);
+      _bugDome(
+          c,
+          Rect.fromCenter(center: Offset(ix, iy), width: 30, height: 24),
+          const Color(0xFFB98F4E),
+          const Color(0xFFD0A868),
+          const Color(0xFF7A5325));
+      c.drawOval(
+          Rect.fromCenter(center: Offset(ix + 4, iy - 10), width: 18, height: 14),
+          body);
+      for (final side in [-1.0, 1.0]) {
+        c.drawOval(
+            Rect.fromCenter(
+                center: Offset(ix + 4 + side * 6, iy - 20 - twitch * side),
+                width: 9,
+                height: 15),
+            body);
+        c.drawOval(
+            Rect.fromCenter(
+                center: Offset(ix + 4 + side * 6, iy - 20 - twitch * side),
+                width: 5,
+                height: 10),
+            Paint()..color = const Color(0xFFE0C08A));
+      }
+      _bugEye(c, Offset(ix + 10, iy - 9), 2.1, const Color(0xFF221606),
+          closed: blink);
+      for (final side in [-1.0, 1.0]) {
+        c.drawLine(Offset(ix + 13, iy - 7),
+            Offset(ix + 22, iy - 9 + side * 2), _leg(const Color(0xFF7A5325), 1.0));
+      }
+      c.drawPath(
+          Path()
+            ..moveTo(ix - 6, iy + 10)
+            ..lineTo(ix - 15, iy + 18)
+            ..lineTo(ix - 2, iy + 18),
+          legP);
+      c.drawLine(Offset(ix + 8, iy + 8), Offset(ix + 10, iy + 17), legP);
+    } else {
+      // a sand wasp: a banded abdomen, a narrow waist, a dark thorax, pale wings
+      // with a vein, antennae and a sting
+      final flap = math.sin(t * 28.0 + i) * 3.0;
+      final bob = math.sin(t * 4.6 + i) * 1.4;
+      final y = iy + bob;
+      final wing = Paint()..color = const Color(0xE6FFF6D8);
+      final wingEdge = Paint()
+        ..color = const Color(0x99C8A86A)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.1;
+      final vein = Paint()
+        ..color = const Color(0x66C8A86A)
+        ..strokeWidth = 0.9;
+      _wing(c, Offset(ix - 4, y - 14 - flap), 30, 8, -0.62, wing, wingEdge, vein);
+      _wing(c, Offset(ix + 6, y - 12 - flap), 23, 7, -0.38, wing, wingEdge, vein);
+      // a long slim abdomen, striped, tapering to the sting
+      c.drawOval(Rect.fromCenter(center: Offset(ix - 9, y), width: 26, height: 12),
+          Paint()..color = const Color(0xFFE8A13A));
+      for (final dx in [-16.0, -10.0, -4.0]) {
+        c.drawRect(Rect.fromLTWH(ix + dx, y - 6, 2.6, 12),
+            Paint()..color = const Color(0xFF2B2A1C));
+      }
+      // the waist: a thin link between the abdomen and the thorax
+      c.drawLine(Offset(ix + 3, y), Offset(ix + 8, y - 1),
+          Paint()
+            ..color = const Color(0xFF2B2A1C)
+            ..strokeWidth = 3.0
+            ..strokeCap = StrokeCap.round);
+      c.drawOval(Rect.fromCenter(center: Offset(ix + 9, y - 1), width: 16, height: 14),
+          Paint()..color = const Color(0xFF2B2A1C));
+      _bugEye(c, Offset(ix + 12, y - 3), 2.1, const Color(0xFFF9F3D8),
+          closed: blink);
+      final feeler = _leg(const Color(0xFF2B2A1C), 1.4);
+      final sway = math.sin(t * 5.0 + i) * 1.4;
+      c.drawLine(Offset(ix + 15, y - 7), Offset(ix + 23, y - 13 + sway), feeler);
+      c.drawLine(Offset(ix + 14, y - 8), Offset(ix + 20, y - 15 + sway), feeler);
+      c.drawLine(Offset(ix - 20, y + 1), Offset(ix - 26, y + 3),
+          Paint()
+            ..color = const Color(0xFF2B2A1C)
+            ..strokeWidth = 2.6
+            ..strokeCap = StrokeCap.round);
     }
   }
 
