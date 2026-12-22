@@ -14,18 +14,13 @@ const CACHE = 'supergeidi-' + VERSION;
 const SHELL = ['./', 'index.html', 'manifest.json', 'flutter_bootstrap.js'];
 
 self.addEventListener('install', (event) => {
-  event.waitUntil((async () => {
-    const cache = await caches.open(CACHE);
-    // one at a time: addAll fails the whole install if any single file 404s
-    for (const url of SHELL) {
-      try {
-        await cache.add(new Request(url, { cache: 'reload' }));
-      } catch (e) {
-        // a missing shell file must not stop the worker from installing
-      }
-    }
-    await self.skipWaiting();
-  })());
+  // addAll in one go, and never let a single missing file hold the install
+  // open: a worker that never finishes installing never controls the page
+  event.waitUntil(
+      caches.open(CACHE)
+          .then((cache) => cache.addAll(SHELL))
+          .then(() => self.skipWaiting())
+          .catch(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {

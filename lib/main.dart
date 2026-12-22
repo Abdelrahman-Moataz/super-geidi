@@ -691,6 +691,9 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
     };
     game.onReady = () {
       if (!mounted) return;
+      // he already tapped ابدأ اللعبة to get here, so the sounds can start
+      // loading now instead of waiting for a second tap inside the level
+      if (widget.fromHome) game.wakeAudio();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) setState(() {});
       });
