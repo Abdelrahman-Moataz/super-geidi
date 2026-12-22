@@ -2055,6 +2055,19 @@ const int fieldLevelCount = 20;
 // same every time he plays it. The count climbs with the level, and the
 // single-kind levels are the shortest, so nothing spikes: a level of nothing
 // but hoppers has three of them, not six.
+// How many insects a level carries: the mix a land uses sets the floor, and the
+// curve lifts it as the level number climbs.
+int _bugCount(int n, int land) {
+  final mix = _insectMix(n, land);
+  final single = mix.toSet().length == 1;
+  final want = 4 + (n * 12) ~/ 20 + (land == 1 ? 1 : 0);
+  final base = math.min(math.max(mix.length, want), single ? 4 : 12);
+  if (n <= 0) return base;
+  // the step from the level before is part of the count, so the climb is
+  // smooth by construction and no level spikes
+  return math.min(base, _bugCount(n - 1, land) + 2);
+}
+
 List<int> _insectMix(int n, int land) {
   // the kinds are rotated per land, so two lands do not march in step
   final a = (n + land) % 3;
@@ -2127,13 +2140,9 @@ void _generatedLayout(Level lv) {
   // the part of the floor he actually walks, never behind the start.
   final mix = _insectMix(n, lv.land);
   // The retune: he runs further and jumps higher than these levels were built
-  // for, so each one carries a little more than it used to. The count still
-  // climbs with the level number and never jumps backwards.
-  // the canal land has no fires or falling dates, so its only threat is bugs
-  final bonus = (n >= 12 ? 2 : (n >= 5 ? 1 : 0)) + (lv.land == 1 ? 1 : 0);
-  // a one-kind level stays the short one, whatever the retune adds elsewhere
-  final single = mix.toSet().length == 1;
-  final bugs = math.min(mix.length + bonus, single ? 4 : 10);
+  // for, so each one carries more than it used to. The count comes from one
+  // curve, and no level is more than two insects above the one before it.
+  final bugs = _bugCount(n, lv.land);
   final walkable = lv.ground
       .map((g) => [math.max(g[0], 260.0), g[1]])
       .where((g) => g[1] - g[0] > 120)
