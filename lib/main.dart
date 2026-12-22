@@ -15,6 +15,11 @@ import 'package:shared_preferences/shared_preferences.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await Save.load();
+  // A link can carry the whole save, which is what makes it survive a browser
+  // with its site data cleared: the code in the address is read before the
+  // game builds its first screen.
+  final carried = Uri.base.queryParameters['restore'];
+  if (carried != null && carried.isNotEmpty) Save.restore(carried);
   runApp(const GeidiApp());
 }
 
@@ -134,6 +139,74 @@ class Save {
       // no storage on this build: the game still runs, it just forgets
       loaded = false;
     }
+  }
+
+  // ---------------------------------------------------- a save that travels
+  // Android deletes the app's data with the app, and a browser deletes its
+  // localStorage with the site's data, so a reinstall or a cleared browser
+  // starts from zero. This is the way back: eleven characters that carry the
+  // whole file - straw, the characters he owns, the one he picked, every land's
+  // finished mask and the sound switch. It can be kept as a photo, and on the
+  // web it also rides in the address as ?restore=...
+  static const String _codeAlphabet = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+  static String code() {
+    var v = 0;
+    v |= straw & 0xFFFFF; // 20 bits of straw, up to 1,048,575
+    v |= (ownedMask & 0x3FF) << 20; // 10 characters
+    v |= (charIndex & 0xF) << 30; // which one is picked
+    v |= (doneMask & 7) << 34;
+    v |= (done2Mask & 7) << 37;
+    v |= (done3Mask & 7) << 40;
+    v |= (done4Mask & 7) << 43;
+    v |= (done5Mask & 7) << 46;
+    v |= (musicOn ? 1 : 0) << 49;
+    final out = <String>[];
+    var x = v;
+    var sum = 0;
+    for (var i = 0; i < 10; i++) {
+      final d = x & 31;
+      sum += d;
+      out.add(_codeAlphabet[d]);
+      x >>= 5;
+    }
+    out.add(_codeAlphabet[sum & 31]);
+    final t = out.join();
+    return 'SG${t.substring(0, 5)}-${t.substring(5, 10)}-${t.substring(10)}';
+  }
+
+  /// Reads a code back. Returns false for anything that is not a code this
+  /// build wrote, so a mistyped character is refused instead of quietly
+  /// wiping his progress.
+  static bool restore(String text) {
+    var t = text.toUpperCase().replaceAll(RegExp(r'[^0-9A-Z]'), '');
+    if (t.startsWith('SG')) t = t.substring(2);
+    if (t.length != 11) return false;
+    var v = 0;
+    var sum = 0;
+    for (var i = 0; i < 10; i++) {
+      final d = _codeAlphabet.indexOf(t[i]);
+      if (d < 0) return false;
+      sum += d;
+      v |= d << (5 * i);
+    }
+    if (_codeAlphabet[sum & 31] != t[10]) return false;
+    straw = v & 0xFFFFF;
+    ownedMask = ((v >> 20) & 0x3FF) | 1;
+    charIndex = (v >> 30) & 0xF;
+    doneMask = (v >> 34) & 7;
+    done2Mask = (v >> 37) & 7;
+    done3Mask = (v >> 40) & 7;
+    done4Mask = (v >> 43) & 7;
+    done5Mask = (v >> 46) & 7;
+    musicOn = ((v >> 49) & 1) == 1;
+    if (charIndex < 0 || charIndex >= cast.length || !_owns(charIndex)) {
+      charIndex = 0;
+    }
+    loaded = true;
+    _dirty = true;
+    flush();
+    return true;
   }
 
   static void write(
@@ -587,7 +660,12 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       game.paused =
-        _selectOpen || _shopOpen || _pauseOpen || _endingOpen || _portrait;
+        _selectOpen ||
+        _shopOpen ||
+        _pauseOpen ||
+        _endingOpen ||
+        _saveOpen ||
+        _portrait;
       if (!game.paused) game.resumeMusic();
       return;
     }
@@ -670,6 +748,7 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
   bool _shopOpen = false;
   bool _pauseOpen = false;
   bool _endingOpen = false;
+  bool _saveOpen = false;
 
   @override
   Widget build(BuildContext context) {
@@ -682,7 +761,12 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
     game.insetBottom = pad.bottom;
     _portrait = mq.height > mq.width;
     game.paused =
-        _selectOpen || _shopOpen || _pauseOpen || _endingOpen || _portrait;
+        _selectOpen ||
+        _shopOpen ||
+        _pauseOpen ||
+        _endingOpen ||
+        _saveOpen ||
+        _portrait;
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
@@ -708,6 +792,7 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
             if (_shopOpen) _shop(),
             if (_pauseOpen) _pause(),
             if (_endingOpen) _ending(),
+            if (_saveOpen) _save(),
           ],
         ),
       ),
@@ -752,6 +837,130 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
           ),
         ),
       );
+
+  // The save that travels: eleven characters carrying straw, characters and
+  // finished levels. A phone deletes its app data with the app and a browser
+  // deletes localStorage with its site data, so this is the only thing that
+  // gets his progress back after a reinstall or a cleared browser.
+  Widget _save() {
+    final controller = TextEditingController();
+    var note = '';
+    return Positioned.fill(
+      child: Directionality(
+        textDirection: TextDirection.rtl,
+        child: Container(
+          color: const Color(0xFF0B0F14),
+          child: StatefulBuilder(
+            builder: (ctx, setPanel) => SafeArea(
+              child: Center(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const Text('الحفظ',
+                          style: TextStyle(
+                              fontFamily: 'Cairo',
+                              fontSize: 26,
+                              color: Colors.white,
+                              fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 4),
+                      const Text(
+                          'الكود ده فيه القش، والشخصيات اللي معاك، والمراحل اللي خلصتها. '
+                          'صوّره أو انسخه. لو مسحت اللعبة أو نزّلتها من جديد، حطّه هنا وترجع زي ما هي.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                              fontFamily: 'Cairo',
+                              fontSize: 13,
+                              height: 1.6,
+                              color: Color(0xCCFFE7A8))),
+                      const SizedBox(height: 10),
+                      SelectableText(Save.code(),
+                          textDirection: TextDirection.ltr,
+                          style: const TextStyle(
+                              fontSize: 22,
+                              letterSpacing: 1.5,
+                              fontWeight: FontWeight.w700,
+                              color: Color(0xFFF4FFE9))),
+                      const SizedBox(height: 8),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          SizedBox(
+                              width: 150,
+                              child: geidiButton('انسخ الكود', primary: true,
+                                  onTap: () {
+                                Clipboard.setData(
+                                    ClipboardData(text: Save.code()));
+                                setPanel(() => note = 'اتنسخ');
+                              })),
+                          const SizedBox(width: 10),
+                          SizedBox(
+                              width: 150,
+                              child: geidiButton('رجوع', onTap: () {
+                                setState(() => _saveOpen = false);
+                                game.resumeMusic();
+                              })),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      const Text('عندك كود قديم؟ حطّه هنا',
+                          style: TextStyle(
+                              fontFamily: 'Cairo',
+                              fontSize: 13,
+                              color: Color(0xCCFFE7A8))),
+                      const SizedBox(height: 6),
+                      SizedBox(
+                        width: 330,
+                        child: TextField(
+                          controller: controller,
+                          textDirection: TextDirection.ltr,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                              fontSize: 18,
+                              letterSpacing: 1.2,
+                              color: Colors.white),
+                          decoration: const InputDecoration(
+                            hintText: 'SGxxxxx-xxxxx-x',
+                            hintStyle: TextStyle(color: Color(0x66FFFFFF)),
+                            filled: true,
+                            fillColor: Color(0xFF1A1712),
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        width: 200,
+                        child: geidiButton('استرجع', onTap: () {
+                          final ok = Save.restore(controller.text);
+                          setPanel(() => note =
+                              ok ? 'رجعت زي ما كانت' : 'الكود مش مظبوط');
+                          if (ok) {
+                            game.straw = Save.straw;
+                            game.ownedMask = Save.ownedMask;
+                            game.charIndex = Save.charIndex;
+                          }
+                        }),
+                      ),
+                      if (note.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Text(note,
+                            style: const TextStyle(
+                                fontFamily: 'Cairo',
+                                fontSize: 14,
+                                color: Color(0xFFF4FFE9))),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 
   // The end of the story. Reached by clearing the last level of the last land,
   // or directly with ?end=1 so it can be looked at without playing the whole
@@ -827,6 +1036,13 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
                         if (Navigator.of(context).canPop()) {
                           Navigator.of(context).pop();
                         }
+                      })),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                      width: 240,
+                      child: geidiButton('الحفظ', onTap: () {
+                        Save.flush();
+                        setState(() => _saveOpen = true);
                       })),
                   const SizedBox(height: 10),
                   SizedBox(
