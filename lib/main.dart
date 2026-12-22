@@ -630,6 +630,12 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
       game.stopMusic();
       setState(() => _endingOpen = true);
     };
+    game.onReady = () {
+      if (!mounted) return;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() {});
+      });
+    };
     _loadFont();
   }
 
@@ -2735,6 +2741,9 @@ class GeidiGame extends FlameGame {
   // into the same land the way every other level does.
   bool ended = false;
   void Function()? onEnded;
+  // the file is only read once the game attaches, after the page has already
+  // been built; the page rebuilds on this so the shop never shows a stale 0
+  void Function()? onReady;
   bool get isFinalLevel => land == 4 && levelIndex == 2;
   double t = 0;
   // how much of the screen the phone keeps for itself: the notch at the top and
@@ -2901,6 +2910,7 @@ class GeidiGame extends FlameGame {
     ownedMask = Save.ownedMask;
     charIndex = Save.charIndex;
     hearts = me.hearts;
+    onReady?.call();
     if (!audioEnabled) return;
     for (final n in ['jump', 'hoe', 'straw', 'stomp', 'hurt', 'win']) {
       _sfx[n] = AudioPlayer()..setReleaseMode(ReleaseMode.stop);
