@@ -1959,6 +1959,12 @@ class Level {
   // kind] with kind 0 a palm and 1 a pile of straw. Solid, and low enough to
   // jump: an obstacle, not a wall.
   final List<List<double>> obstacles = [];
+  // the end-of-land boss: it stands between him and the flag, so the level is
+  // not over until it is down. Every land gets its own one, with its own way
+  // of fighting, and the last land's is the real finish.
+  bool boss = false;
+  double bossX = 0, bossMin = 0, bossMax = 0;
+  int bossHp = 3;
   double flagX = 0;
   double endX = 0;
   String get name => landNames[land];
@@ -2159,6 +2165,24 @@ Level buildLevel(int index, [int land = 0]) {
   }
   for (final pl in lv.platforms) {
     lv.coins.add(Offset(pl[0], pl[1] - 46.0));
+  }
+  // The boss of this land, in front of the flag. Only the field has one so
+  // far; the other lands come one at a time, each with its own fight.
+  if (index == 2 && land == 0) {
+    lv.boss = true;
+    lv.bossHp = 3;
+    lv.bossX = lv.flagX - 300.0;
+    lv.bossMin = lv.flagX - 520.0;
+    lv.bossMax = lv.flagX - 120.0;
+    // never let it stand over a canal: the arena is moved to the nearest
+    // stretch of solid ground in front of the flag
+    for (final w in lv.water) {
+      if (lv.bossX > w[0] - 90 && lv.bossX < w[1] + 90) {
+        lv.bossX = w[1] + 90;
+        lv.bossMin = math.max(lv.bossMin, w[1] + 60);
+        lv.bossMax = math.max(lv.bossMax, lv.bossMin + 120);
+      }
+    }
   }
   return lv;
 }
@@ -2795,6 +2819,13 @@ class GeidiGame extends FlameGame {
   bool onGround = false, facingRight = true, frozen = false;
   double swing = 0, swingCd = 0, coyote = 0, jumpBuf = 0, invuln = 0;
   int hearts = 3, straw = 0;
+
+  // ---------------------------------------------------------------- the boss
+  // The land's own fight, standing between him and the flag.
+  int bossHp = 0, bossMaxHp = 3;
+  double bossX = 0, bossVx = 0, bossT = 0, bossFlash = 0, bossDownT = 0;
+  int bossPhase = 0, bossFace = -1;
+  bool bossDown = false;
   int ownedMask = 1, charIndex = 0;
 
   CharSpec get me => cast[charIndex];
@@ -2936,11 +2967,26 @@ class GeidiGame extends FlameGame {
     'voice_milestone': 2, 'voice_win': 3,
   };
 
+  void _resetBoss() {
+    final l = level;
+    bossHp = l.boss ? l.bossHp : 0;
+    bossMaxHp = l.boss ? l.bossHp : 3;
+    bossX = l.bossX;
+    bossVx = 0;
+    bossT = 0;
+    bossFlash = 0;
+    bossDownT = 0;
+    bossPhase = 0;
+    bossFace = -1;
+    bossDown = false;
+  }
+
   @override
   Future<void> onLoad() async {
     _autoWalk = Uri.base.queryParameters['auto'] == '1';
     oldControls = Uri.base.queryParameters['ctl'] == 'old';
     level = buildLevel(levelIndex, land);
+    _resetBoss();
     // what he earned last time: straw, the cast he bought, the one he picked
     straw = Save.straw;
     ownedMask = Save.ownedMask;
@@ -3350,6 +3396,103 @@ class GeidiGame extends FlameGame {
           }
         }
       }
+    }
+  }
+
+  // ------------------------------------------------------------------ boss
+  // One fight per land, and the field's is a horned beetle: it watches him,
+  // paws the ground so the charge is something he can see coming, runs at him
+  // until it hits the edge of its stretch of field, then stands there spent.
+  // That spent beat is when it can be hit.
+  void _updateBoss(double dt, double prevHy, double fallVy) {
+    if (!level.boss) return;
+    if (bossFlash > 0) bossFlash = math.max(0.0, bossFlash - dt);
+    if (bossDown) {
+      bossDownT += dt;
+      return;
+    }
+    bossT += dt;
+    switch (bossPhase) {
+      case 0: // sizing him up
+        bossVx = 0;
+        bossFace = hx < bossX ? -1 : 1;
+        if (bossT > 1.25) {
+          bossPhase = 1;
+          bossT = 0;
+        }
+        break;
+      case 1: // paws the ground: the tell before the charge
+        bossVx = 0;
+        bossFace = hx < bossX ? -1 : 1;
+        if (bossT > 0.55) {
+          bossPhase = 2;
+          bossT = 0;
+          bossVx = bossFace * 320.0;
+          _dust(bossX - bossFace * 40, groundY - 6, 300);
+          _play('stomp');
+        }
+        break;
+      case 2: // the charge
+        bossX += bossVx * dt;
+        if (bossX <= level.bossMin) {
+          bossX = level.bossMin;
+          bossPhase = 3;
+          bossT = 0;
+          _dust(bossX, groundY - 6, 400);
+        } else if (bossX >= level.bossMax) {
+          bossX = level.bossMax;
+          bossPhase = 3;
+          bossT = 0;
+          _dust(bossX, groundY - 6, 400);
+        } else if (bossT > 1.4) {
+          bossPhase = 3;
+          bossT = 0;
+        }
+        break;
+      case 3: // spent, and open to a hit
+        bossVx = 0;
+        if (bossT > 1.0) {
+          bossPhase = 0;
+          bossT = 0;
+        }
+        break;
+    }
+    // he is on it
+    const top = groundY - 92.0;
+    if ((hx - bossX).abs() < 54 && hy > top - 44 && hy < groundY + 12) {
+      final fromAbove = fallVy > 60 && prevHy <= top + 20;
+      if (fromAbove) {
+        _hitBoss();
+        vy = -420;
+        onGround = false;
+      } else if (swing > 0.05) {
+        _hitBoss();
+      } else if (invuln <= 0) {
+        _hurt();
+      }
+    }
+  }
+
+  void _hitBoss() {
+    if (bossDown || bossFlash > 0) return;
+    bossHp--;
+    bossFlash = 0.5;
+    hitStop = 0.08;
+    _play('stomp');
+    _say('voice_stomp');
+    for (var i = 0; i < 10; i++) {
+      final a = i * 0.63;
+      sparks.add(_Spark(bossX + math.cos(a) * 30, groundY - 60 + math.sin(a) * 24,
+          math.cos(a) * 120, math.sin(a) * 120 - 60, 0.5, 3.0, 0, const Color(0xFF3A2A18)));
+    }
+    if (bossHp <= 0) {
+      bossDown = true;
+      bossDownT = 0;
+      bossPhase = 3;
+      hitStop = 0.12;
+      _dust(bossX, groundY - 10, 700);
+      _play('win');
+      _say('voice_win');
     }
   }
 
@@ -3839,8 +3982,11 @@ class GeidiGame extends FlameGame {
       }
     }
 
-    // flag
-    if (!dead && hx > level.flagX - 20) {
+    _updateBoss(dt, prevHy, fallVy);
+
+    // flag: the land's boss stands in front of it, so the level is not over
+    // while it is still up
+    if (!dead && hx > level.flagX - 20 && (!level.boss || bossDown)) {
       finished = true;
       banner = 'عدينا!';
       Save.write(
@@ -3984,6 +4130,7 @@ class GeidiGame extends FlameGame {
     _bgPic = null;
     _bgBandStart = double.negativeInfinity;
     level = buildLevel(levelIndex, land);
+    _resetBoss();
     eaten.clear();
     killed.clear();
     opened.clear();
@@ -4626,6 +4773,8 @@ class GeidiGame extends FlameGame {
       }
     }
 
+    _drawBoss(c);
+
     // flag
     c.drawRect(Rect.fromLTWH(level.flagX - 4, groundY - 120, 8, 120),
         Paint()..color = const Color(0xFFEDEDED));
@@ -4652,6 +4801,79 @@ class GeidiGame extends FlameGame {
         c.drawCircle(Offset(sp.x, sp.y), sp.size, Paint()..color = col);
       }
     }
+  }
+
+  // The field's boss: a horned beetle, drawn side on and heavy, because the
+  // thing that can end a run has to be the most legible object on the screen.
+  void _drawBoss(Canvas c) {
+    if (!level.boss) return;
+    if (bossDown && bossDownT > 1.6) return;
+    final dir = bossFace.toDouble();
+    var squash = 1.0;
+    var alpha = 1.0;
+    if (bossDown) {
+      final k = (bossDownT / 1.6).clamp(0.0, 1.0);
+      squash = 1.0 - k * 0.6;
+      alpha = 1.0 - k * 0.85;
+    }
+    var x = bossX;
+    if (bossPhase == 1) x += math.sin(bossT * 46) * 3.5;
+    if (alpha < 1) {
+      c.saveLayer(
+          Rect.fromLTWH(x - 160, groundY - 200, 320, 220),
+          Paint()..color = Colors.white.withValues(alpha: alpha));
+    }
+    final body = Offset(x - dir * 8, groundY - 46 * squash);
+    c.drawOval(Rect.fromCenter(center: Offset(x, groundY + 1), width: 128, height: 16),
+        Paint()..color = const Color(0x44000000));
+    final legP = Paint()
+      ..color = const Color(0xFF17140E)
+      ..strokeWidth = 6
+      ..strokeCap = StrokeCap.round;
+    for (var i = 0; i < 3; i++) {
+      final lx = body.dx - dir * 26 + dir * (i * 24 - 6);
+      c.drawLine(Offset(lx, body.dy + 20 * squash), Offset(lx - dir * 12, groundY - 3),
+          legP);
+    }
+    c.drawOval(Rect.fromCenter(center: body, width: 116, height: 80 * squash),
+        Paint()..color = const Color(0xFF34301E));
+    c.drawOval(
+        Rect.fromCenter(
+            center: Offset(body.dx - dir * 12, body.dy - 16 * squash),
+            width: 58,
+            height: 28 * squash),
+        Paint()..color = const Color(0xFF615A38));
+    c.drawLine(Offset(body.dx - 34, body.dy - 26 * squash),
+        Offset(body.dx - 20, body.dy + 32 * squash),
+        Paint()
+          ..color = const Color(0xFF14110B)
+          ..strokeWidth = 4);
+    final headC = Offset(body.dx + dir * 54, body.dy - 4 * squash);
+    c.drawCircle(headC, 27 * squash, Paint()..color = const Color(0xFF2B2716));
+    final horn = Path()
+      ..moveTo(headC.dx + dir * 6, headC.dy - 16 * squash)
+      ..quadraticBezierTo(headC.dx + dir * 48, headC.dy - 30 * squash,
+          headC.dx + dir * 34, headC.dy - 70 * squash)
+      ..quadraticBezierTo(headC.dx + dir * 28, headC.dy - 42 * squash,
+          headC.dx - dir * 4, headC.dy - 20 * squash)
+      ..close();
+    c.drawPath(horn, Paint()..color = const Color(0xFF14110B));
+    c.drawCircle(Offset(headC.dx + dir * 10, headC.dy - 4 * squash), 6.0,
+        Paint()..color = Colors.white);
+    c.drawCircle(Offset(headC.dx + dir * 12, headC.dy - 4 * squash), 2.8,
+        Paint()..color = const Color(0xFF14110C));
+    // the fight is readable: one pip per hit left, over its head
+    for (var i = 0; i < bossMaxHp; i++) {
+      final px = x - (bossMaxHp - 1) * 11.0 + i * 22.0;
+      c.drawCircle(Offset(px, groundY - 108),
+          i < bossHp ? 5.5 : 3.5,
+          Paint()..color = i < bossHp ? const Color(0xFFE8C25A) : const Color(0x55FFFFFF));
+    }
+    if (bossFlash > 0) {
+      c.drawOval(Rect.fromCenter(center: body, width: 116, height: 80 * squash),
+          Paint()..color = Colors.white.withValues(alpha: bossFlash * 1.4));
+    }
+    if (alpha < 1) c.restore();
   }
 
   // ------------------------------------------------------------ scenery
