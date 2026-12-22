@@ -222,9 +222,11 @@ class GeidiApp extends StatelessWidget {
                     layers: int.tryParse(
                             Uri.base.queryParameters['probe'] ?? '1') ??
                         1)
-                : GamePage.homeEnabled
-                    ? const HomePage()
-                    : const GamePage(),
+                : (Uri.base.queryParameters['end'] ?? '0') == '1'
+                    ? const GamePage(startEnding: true)
+                    : GamePage.homeEnabled
+                        ? const HomePage()
+                        : const GamePage(),
       );
 }
 
