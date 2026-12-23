@@ -99,7 +99,6 @@ void main() {
           break;
       }
       g.analog = move;
-      g.runHeld = run;
       g.jumpHeld = hold > 0;
       if (hold > 0) hold--;
       await tester.pump(const Duration(milliseconds: 16));
@@ -139,7 +138,6 @@ void main() {
     g.facingRight = true;
     for (var n = 0; n < 200; n++) {
       g.analog = 1.0;
-      g.runHeld = false;
       await tester.pump(const Duration(milliseconds: 16));
       if (n % 40 == 0) {
         print('S$n hx=${g.hx.toStringAsFixed(0)} big=${g.big} '

@@ -53,10 +53,13 @@ void main() {
     g.invuln = 0;
     g.debugDie();
     // ignore: avoid_print
-    print('DIE dead=${g.dead} lives=${g.lives} blink=${g.heartBlink}');
+    print('DIE dead=${g.dead} lives=${g.lives} blink=${g.heartBlink} '
+        'flash=${g.invuln}');
     expect(g.dead, isTrue);
     expect(g.lives, 2);
-    expect(g.heartBlink, greaterThan(0));
+    // the corner never blinks at him: the character carries the flash
+    expect(g.heartBlink, 0);
+    expect(g.invuln, greaterThan(0), reason: 'he does not flash when he goes down');
     // no input at all: the level has to carry on by itself
     for (var i = 0; i < 120; i++) {
       g.update(1 / 60);

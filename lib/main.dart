@@ -3153,6 +3153,9 @@ class GeidiGame extends FlameGame {
   double deathT = 0;
   double heartBlink = 0;
   double checkpointX = 120;
+  // where he comes back after a death: two steps behind where he fell, never
+  // the top of the level
+  double respawnX = 120;
   final Set<int> blockUsed = {};
   final Map<int, double> blockBump = {};
 
@@ -3200,8 +3203,6 @@ class GeidiGame extends FlameGame {
   }
 
   bool left = false, right = false, jumpHeld = false, attackHeld = false;
-  // Mario's B button: held, it takes him from a walk to a run
-  bool runHeld = false;
   // ?ctl=old keeps the snap controls so he can feel the difference in one
   // session; the ramp is the default
   bool oldControls = false;
@@ -3698,114 +3699,85 @@ class GeidiGame extends FlameGame {
     return groundY - viewH * groundFrac;
   }
 
+  // Two big arrows on the left and two big buttons on the right, fixed in
+  // place, the way an old Flash game put its controls on the screen. There is
+  // no stick to find with the thumb and no run button to hold: he moves at one
+  // good pace, and the only things to press are left, right, jump and swing.
+  List<_Btn> _arrows(Size sz) {
+    final band = _bandHeight(sz);
+    final portrait = sz.height > sz.width;
+    final trayTop = sz.height - insetBottom - band;
+    const gap = 10.0, edge = 10.0;
+    var r = math.min(band * (portrait ? 0.34 : 0.32),
+        (sz.width / 2 - 2 * edge - gap) / 4);
+    r = r.clamp(22.0, 58.0);
+    final cy = trayTop + band * (portrait ? 0.36 : 0.38);
+    return [
+      _Btn(Offset(edge + r, cy), r, _IconKind.left),
+      _Btn(Offset(edge + 3 * r + gap, cy), r, _IconKind.right),
+    ];
+  }
+
   List<_Btn> _buttons(Size sz) {
     final band = _bandHeight(sz);
     final portrait = sz.height > sz.width;
     final trayTop = sz.height - insetBottom - band;
-    // Two buttons on each side. The radius is the largest that still leaves a
-    // gap between the pair, a margin to the screen edge, and room above the
-    // button for its word, which sits between the button and the bottom of the
-    // tray rather than under the screen edge.
-    const gap = 8.0, edge = 8.0;
-    // three buttons now (run, swing, jump), so each is a little smaller: the
-    // pair used to take four radii of the half screen, three take six
-    var r = math.min(band * (portrait ? 0.26 : 0.24),
-        (sz.width / 2 - 2 * edge - 2 * gap) / 6);
-    r = r.clamp(17.0, 44.0);
-    final cy = trayTop + band * (portrait ? 0.34 : 0.36);
-    final x1 = edge + r;
-    final x2 = edge + 3 * r + gap;
-    final x3 = edge + 5 * r + 2 * gap;
+    const gap = 10.0, edge = 10.0;
+    var r = math.min(band * (portrait ? 0.34 : 0.32),
+        (sz.width / 2 - 2 * edge - gap) / 4);
+    r = r.clamp(22.0, 58.0);
+    final cy = trayTop + band * (portrait ? 0.36 : 0.38);
+    // the jump is the biggest thing on the screen: jumping is the one press
+    // that has to land every time
     return [
-      _Btn(Offset(sz.width - x3, cy), r, _IconKind.run),
-      _Btn(Offset(sz.width - x2, cy), r, _IconKind.hoe),
-      _Btn(Offset(sz.width - x1, cy), r, _IconKind.jump),
+      _Btn(Offset(sz.width - (edge + 3 * r + gap), cy), r * 0.82, _IconKind.hoe),
+      _Btn(Offset(sz.width - (edge + r), cy), r * 1.10, _IconKind.jump),
     ];
   }
 
-  // The thumbstick sits where the two arrow buttons were: a base circle in the
-  // left of the tray and a knob the thumb drags. How far he pushes sets the
-  // speed, so he can creep or sprint; pushing up also jumps.
-  (Offset, double) _stick(Size sz) {
-    final band = _bandHeight(sz);
-    final trayTop = sz.height - band;
-    const edge = 10.0, gap = 10.0;
-    final portrait = sz.height > sz.width;
-    final rr = math.min(band * (portrait ? 0.34 : 0.30),
-        (sz.width * 0.5 - 2 * edge - gap) / 2).clamp(22.0, 63.0);
-    if (stickOrigin != Offset.zero) return (stickOrigin, rr);
-    return (Offset(edge + rr, trayTop + band * (portrait ? 0.36 : 0.38)), rr);
-  }
-
-  // The stick belongs to the thumb that started it: the ring appears under that
-  // thumb and follows it wherever it goes, even up into the level. Before this,
-  // a thumb that drifted a few pixels out of the tray dropped the input to zero
-  // and he stopped dead, which is what made the controls feel wrong.
+  // A press counts anywhere in a ring a little wider than the button, so a
+  // thumb that lands near it still works, and nothing has to be dragged or
+  // held in a particular spot.
   void onPointer(Map<int, Offset> points, bool isDown) {
-    left = right = jumpHeld = attackHeld = runHeld = false;
+    left = right = jumpHeld = attackHeld = false;
     analog = 0;
-    stickKnob = Offset.zero;
     final sz = size.toSize();
 
-    if (points.isEmpty) {
-      stickId = null;
-      stickOrigin = Offset.zero;
-      return;
-    }
+    if (points.isEmpty) return;
     if (dead) {
       // a tap only skips the wait; the level would have carried on by itself
-      if (isDown) {
-        final back = lives > 0 ? checkpointX : 120.0;
-        if (lives <= 0) lives = 3;
-        startLevel(levelIndex, at: back);
-      }
+      if (isDown) _respawn();
       return;
     }
-    final (_, sr) = _stick(sz);
-    // the thumb that lands on the left of the screen owns the stick
-    if (stickId == null || !points.containsKey(stickId)) {
-      for (final e in points.entries) {
-        if (e.value.dx < sz.width * 0.46 && e.value.dy > sz.height * 0.14) {
-          stickId = e.key;
-          stickOrigin = e.value; // the ring sits under the thumb: zero reach
-          break;
+    for (final p in points.values) {
+      for (final b in _arrows(sz)) {
+        if ((p - b.c).distance <= b.r * 1.25) {
+          if (b.kind == _IconKind.left) {
+            left = true;
+          } else {
+            right = true;
+          }
         }
       }
-    }
-    final sp = stickId == null ? null : points[stickId];
-    if (sp != null) {
-      final travel = sr * 0.52;
-      var d = sp - stickOrigin;
-      if (d.distance > travel) d = d / d.distance * travel;
-      // a small dead zone, then a ramp from zero: a nudge is a slow walk
-      final dz = travel * 0.07;
-      final mag = d.distance;
-      if (mag <= dz) {
-        analog = 0;
-      } else {
-        final ramp = ((mag - dz) / (travel - dz)).clamp(0.0, 1.0);
-        analog = (d.dx / mag) * ramp;
-      }
-      stickKnob = d;
-      if (d.dy < -travel * 0.5) jumpHeld = true;
-    }
-    for (final p in points.values) {
       for (final b in _buttons(sz)) {
-        if ((p - b.c).distance <= b.r * 1.18) {
-          switch (b.kind) {
-            case _IconKind.hoe:
-              attackHeld = true;
-              break;
-            case _IconKind.jump:
-              jumpHeld = true;
-              break;
-            case _IconKind.run:
-              runHeld = true;
-              break;
+        if ((p - b.c).distance <= b.r * 1.22) {
+          if (b.kind == _IconKind.jump) {
+            jumpHeld = true;
+          } else {
+            attackHeld = true;
           }
         }
       }
     }
+    analog = (right ? 1.0 : 0.0) + (left ? -1.0 : 0.0);
+  }
+
+  // He comes back two steps behind where he fell, with a moment of grace and
+  // the flash running, so a death costs him the last couple of steps and not
+  // the level.
+  void _respawn() {
+    if (lives <= 0) lives = 3;
+    startLevel(levelIndex, at: respawnX);
   }
 
   // ------------------------------------------------------------------ boss
@@ -4194,11 +4166,7 @@ class GeidiGame extends FlameGame {
       if (heartBlink > 0) heartBlink = math.max(0.0, heartBlink - dt);
       if (deathT > 0) {
         deathT -= dt;
-        if (deathT <= 0) {
-          final back = lives > 0 ? checkpointX : 120.0;
-          if (lives <= 0) lives = 3;
-          startLevel(levelIndex, at: back);
-        }
+        if (deathT <= 0) _respawn();
       }
       return;
     }
@@ -4237,11 +4205,9 @@ class GeidiGame extends FlameGame {
     final bool cane = powerKind == 2 && powerT > 0;
     final bool beans = powerKind == 1 && powerT > 0;
     final bool magnet = powerKind == 3 && powerT > 0;
-    // a walk and a run, the way Mario has them: the stick sets a direction and
-    // the run button decides how fast he is allowed to go
-    final walkSpeed = 280.0 * me.speedMul;
-    final runSpeed = 465.0 * me.speedMul;
-    final speed = (runHeld ? runSpeed : walkSpeed) * (honey ? 1.25 : 1.0);
+    // one pace, and a brisk one: an old Flash game did not ask him to hold a
+    // run button, it just moved
+    final speed = 330.0 * me.speedMul * (honey ? 1.25 : 1.0);
     if (_autoWalk) {
       right = true;
       // hop continuously so the capture clears the canals instead of falling in
@@ -4260,9 +4226,11 @@ class GeidiGame extends FlameGame {
     } else {
       // Momentum, not a cursor: he leans into a run over about half a second,
       // skids when he turns against it, and keeps most of his speed in the air.
-      final accel = onGround ? 900.0 : 620.0;
-      final decel = onGround ? 1400.0 : 420.0;
-      final skid = onGround ? 1900.0 : 620.0;
+      // near-instant: the press is the movement, not the start of a lean. This
+      // is the old Flash feel, where he answers the button on the same frame.
+      final accel = onGround ? 5200.0 : 3600.0;
+      final decel = onGround ? 6000.0 : 3600.0;
+      final skid = onGround ? 7000.0 : 4200.0;
       final turning = targetVx.abs() > 1 && vx.abs() > 1 &&
           targetVx.sign != vx.sign;
       final rate = turning ? skid : (targetVx.abs() < 1 ? decel : accel);
@@ -4307,13 +4275,13 @@ class GeidiGame extends FlameGame {
     hx += vx * dt;
 
     // jump with coyote time and buffer
-    if (onGround) coyote = 0.1; else if (coyote > 0) coyote -= dt;
-    if (jumpHeld && !prevJump) jumpBuf = 0.12; else if (jumpBuf > 0) jumpBuf -= dt;
+    if (onGround) coyote = 0.15; else if (coyote > 0) coyote -= dt;
+    if (jumpHeld && !prevJump) jumpBuf = 0.18; else if (jumpBuf > 0) jumpBuf -= dt;
     if (jumpBuf > 0 && coyote > 0) {
-      // a running jump goes higher, the way it does in Mario
-      final running = vx.abs() > 360;
-      var jv = running ? -930.0 : -745.0;
-      if (cane) jv *= 1.22;
+      // one jump, the same height every time: a jump that changes with his
+      // speed is a jump he cannot aim
+      var jv = -880.0;
+      if (cane) jv *= 1.15;
       vy = jv * me.jumpMul;
       onGround = false;
       coyote = 0;
@@ -4349,7 +4317,7 @@ class GeidiGame extends FlameGame {
     // the way down is quicker than the way up: the arc has a peak he can aim at
     // lighter than it was: 1400 up and 2100 down gives him Mario's floaty
     // rise and a quick fall, where the old 2200/3960 cut the jump short
-    vy += (vy < 0 ? 1400.0 : 2100.0) * dt;
+    vy += (vy < 0 ? 1300.0 : 1950.0) * dt;
     hy += vy * dt;
     final wasOnGround = onGround;
     final fallVy = vy;
@@ -4903,8 +4871,6 @@ class GeidiGame extends FlameGame {
       insLift[i] = home.dy - iy;
       insWobX[i] = wob;
       final ins = Offset(ix, iy);
-      final hero = Offset(hx, hy - 34);
-      final d = (ins - hero).distance;
       // A stomp is his feet coming down on the top of the bug, and it has to
       // hold whatever the bug is doing that frame. The old test compared his
       // previous feet against the bug's CENTRE plus 8, which only works for a
@@ -4913,14 +4879,23 @@ class GeidiGame extends FlameGame {
       // fell through to the damage branch. That is the stomp that killed him.
       // The window below is generous on purpose: within 70 px above the bug's
       // top, within 16 px below it, and 46 px either side.
-      final bugTop = iy - 15.0;
-      final comingDown = fallVy > 0;
-      final stomp = comingDown &&
-          (hx - ix).abs() < 46 &&
-          hy >= bugTop - 70 &&
-          hy <= bugTop + 16 &&
-          prevHy <= bugTop + 24;
-      if (stomp || d < 40) {
+      // ANY contact from above is a stomp: if his feet are at or above the
+      // bug's middle it dies and he bounces, whatever the bug is doing and
+      // whatever his speed is. The old rule wanted him falling and inside a
+      // narrow band of heights, so a jump that landed a frame late put him
+      // beside the bug instead of on it, and the branch below killed him.
+      // Coming down onto a bug is a stomp wherever on it he lands: above its
+      // middle, or on its lower half while it is mid-hop, or the frame after a
+      // fast fall crossed it. Only a hit from the side, at its own height or
+      // below, is a hit.
+      final stomp = (hx - ix).abs() < 52 &&
+          (hy <= iy + 2 ||
+              prevHy <= iy + 8 ||
+              (fallVy > 0 && hy <= iy + 16));
+      // a side hit only counts when his body really overlaps the bug, not when
+      // he passes inside a circle drawn round its middle
+      final bodyHit = (hx - ix).abs() < 28 && hy > iy - 14 && hy - 76 < iy + 14;
+      if (stomp || bodyHit) {
         if (stomp) {
           killed.add(i);
           insSquash[i] = 0.24;
@@ -5020,6 +4995,7 @@ class GeidiGame extends FlameGame {
       haptics.buzz(60);
       return;
     }
+    final deathX = hx; // where he actually fell, before any knockback
     hearts--;
     invuln = 1.2;
     _play('hurt');
@@ -5033,7 +5009,13 @@ class GeidiGame extends FlameGame {
     // has one left, and only the last one ends the run
     lives--;
     hearts = lives; // the old health counter follows the lives, never stale
-    heartBlink = 2.2;
+    // he comes back two steps behind where he fell, never at the top of the
+    // level, and never inside the canal he fell into
+    var back = deathX - 130.0;
+    for (final w in level.water) {
+      if (back > w[0] - 30 && back < w[1] + 30) back = w[0] - 44;
+    }
+    respawnX = math.max(26.0, math.min(back, level.endX - 60));
     dead = true;
     vx = 0;
     vy = 0;
@@ -5043,7 +5025,9 @@ class GeidiGame extends FlameGame {
     bannerT = 0;
     // no tap: the level carries on by itself after a short beat
     deathT = lives > 0 ? 1.1 : 1.6;
-    invuln = 0; // the death frame is drawn normally, not mid-flash
+    // he flashes as he goes down and again when he comes back: the character
+    // is what shows the hit, never a heart in the corner
+    invuln = 1.4;
     haptics.buzz(140);
   }
 
@@ -5126,6 +5110,21 @@ class GeidiGame extends FlameGame {
   // verification hook: bump a block the way his head does
   void debugBump(int i) => _bumpBlock(i);
 
+  // verification hook: the controls as they are actually laid out, so a test
+  // presses where the buttons really are and not where they used to be
+  List<String> debugControls() => [
+        for (final b in _arrows(size.toSize()))
+          '${b.kind.name}:${b.c.dx.round()},${b.c.dy.round()},${b.r.round()}',
+        for (final b in _buttons(size.toSize()))
+          '${b.kind.name}:${b.c.dx.round()},${b.c.dy.round()},${b.r.round()}',
+      ];
+
+  // verification hook: the insects' middles, as the collision sees them
+  List<double> debugInsectYs() => [
+        for (var i = 0; i < level.insects.length; i++)
+          level.insects[i].dy - (insLift[i] ?? 0.0)
+      ];
+
   // verification hook: where the insects are right now
   List<double> debugInsectXs() => [
         for (var i = 0; i < level.insects.length; i++)
@@ -5177,13 +5176,19 @@ class GeidiGame extends FlameGame {
     powerT = me.startPower >= 0 ? 9 : 0;
     tipText = '';
     tipT = 0;
-    camX = 0;
+    // the camera opens on him, not on the top of the level: coming back two
+    // steps behind where he fell must not drag him to the frame edge
+    final sz0 = size.toSize();
+    final gr0 = _gameRect(sz0);
+    final s0 = _scaleFor(sz0);
+    final vw0 = s0 > 0 ? gr0.width / s0 : 0.0;
+    final maxCam0 = math.max(0.0, level.endX + 40.0 - vw0);
+    camX = vw0 > 0 ? (hx - vw0 * 0.38).clamp(0.0, maxCam0) : 0.0;
     finished = false;
     dead = false;
     banner = '';
     bannerT = 0;
     t = 0;
-    invuln = 0;
     abPulse = 0;
     _bgPic?.dispose();
     _bgPic = null;
@@ -8363,7 +8368,7 @@ class GeidiGame extends FlameGame {
   void _drawHero(Canvas c) {
     // blink on and off for the length of the invulnerability, so a lost heart
     // is something he sees happen and not just a number changing up top
-    if (!dead && invuln > 0 && ((invuln * 16).floor() % 2 == 1)) return;
+    if (invuln > 0 && ((invuln * 16).floor() % 2 == 1)) return;
     // in the soft sand he goes down as the pit opens: cut his body off at the
     // sand line so the sinking is something he can see, not a hidden timer
     if (sinkT > 0) {
@@ -8460,7 +8465,6 @@ class GeidiGame extends FlameGame {
     for (final b in _buttons(sz)) {
       pool(b.c, b.r * 1.7);
     }
-    pool(_stick(sz).$1, _stick(sz).$2 * 1.5);
 
     // foreground grass at the foot of the field: it now sits at the top of the
     // control band, and the crops below it carry on to the bottom edge
@@ -8480,9 +8484,7 @@ class GeidiGame extends FlameGame {
     // the lives, top-left of the game view, drawn as hearts. The row is three
     // wide because that is how many he starts with.
     for (var i = 0; i < 3; i++) {
-      // the heart he just lost blinks where it used to be, so losing a life is
-      // something he sees happen and not a row that is quietly shorter
-      final justLost = i == lives && heartBlink > 0;
+      // an empty heart just stays empty: nothing in the corner blinks at him
       final filled = i < lives;
       final ctr = Offset(72 + i * 40, 28 + insetTop);
       final path = _heartPath(ctr, 15);
@@ -8492,17 +8494,6 @@ class GeidiGame extends FlameGame {
             path,
             Paint()
               ..color = const Color(0xFF7E1414)
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 2.4);
-      } else if (justLost) {
-        // it flashes red and fades, twice, so the eye catches which one went
-        final a = 0.35 + 0.65 * (0.5 + 0.5 * math.sin(t * 18.0));
-        c.drawPath(path,
-            Paint()..color = const Color(0xFFE23B3B).withValues(alpha: a));
-        c.drawPath(
-            path,
-            Paint()
-              ..color = const Color(0xAA7E1414)
               ..style = PaintingStyle.stroke
               ..strokeWidth = 2.4);
       } else {
@@ -8542,40 +8533,8 @@ class GeidiGame extends FlameGame {
           align: TextAlign.center, weight: FontWeight.w700, maxWidth: chipW);
     }
 
-    // thumbstick: base ring, inner ring and the knob the thumb drags
-    {
-      final (sc, sr) = _stick(sz);
-      c.drawCircle(sc, sr, Paint()..color = const Color(0xFF241F17));
-      c.drawCircle(sc, sr, Paint()
-        ..color = const Color(0x55FFE7A8)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.5);
-      c.drawCircle(sc, sr * 0.62, Paint()
-        ..color = const Color(0x33FFE7A8)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2);
-      // faint cross so the range reads at a glance
-      for (final d in const [Offset(-1, 0), Offset(1, 0), Offset(0, -1), Offset(0, 1)]) {
-        c.drawLine(sc + Offset(d.dx * sr * 0.75, d.dy * sr * 0.75),
-            sc + Offset(d.dx * sr * 0.92, d.dy * sr * 0.92),
-            Paint()
-              ..color = const Color(0x44FFE7A8)
-              ..strokeWidth = 2);
-      }
-      var kn = stickKnob;
-      final travel = sr * 0.54;
-      if (kn.distance > travel) kn = kn / kn.distance * travel;
-      final knob = sc + kn;
-      c.drawCircle(knob, sr * 0.46, Paint()..color = const Color(0xFF3A3226));
-      c.drawCircle(knob, sr * 0.46, Paint()
-        ..color = const Color(0x99FFE7A8)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.5);
-      c.drawCircle(knob, sr * 0.18, Paint()..color = const Color(0x66FFF3D2));
-    }
-
     // control buttons: same shape, same spacing, mirrored left and right
-    for (final b in _buttons(sz)) {
+    for (final b in [..._arrows(sz), ..._buttons(sz)]) {
       c.drawCircle(b.c, b.r, Paint()..color = const Color(0xFF241F17));
       c.drawCircle(b.c.translate(0, -2), b.r - 2, Paint()..color = const Color(0xFF3A3226));
       c.drawCircle(b.c, b.r, Paint()
@@ -8598,19 +8557,22 @@ class GeidiGame extends FlameGame {
             ..lineTo(b.c.dx - rr * 0.40, b.c.dy + rr * 0.04)
             ..close(), icon);
           break;
-        case _IconKind.run:
+        case _IconKind.left:
+        case _IconKind.right:
+          // one arrow pointing the way the button moves him: no guessing
           final chev = Paint()
             ..color = const Color(0xFFFFF3D2)
             ..style = PaintingStyle.stroke
-            ..strokeWidth = rr * 0.17
+            ..strokeWidth = rr * 0.18
             ..strokeCap = StrokeCap.round
             ..strokeJoin = StrokeJoin.round;
-          for (final dx in [-rr * 0.22, rr * 0.14]) {
+          final sd = b.kind == _IconKind.left ? -1.0 : 1.0;
+          for (final base in [0.04, -0.24]) {
             c.drawPath(
                 Path()
-                  ..moveTo(b.c.dx + dx - rr * 0.10, b.c.dy - rr * 0.34)
-                  ..lineTo(b.c.dx + dx + rr * 0.22, b.c.dy)
-                  ..lineTo(b.c.dx + dx - rr * 0.10, b.c.dy + rr * 0.34),
+                  ..moveTo(b.c.dx + sd * base * rr, b.c.dy - rr * 0.44)
+                  ..lineTo(b.c.dx + sd * (base + 0.38) * rr, b.c.dy)
+                  ..lineTo(b.c.dx + sd * base * rr, b.c.dy + rr * 0.44),
                 chev);
           }
           break;
@@ -8690,7 +8652,7 @@ class GeidiGame extends FlameGame {
       c.drawRRect(r, Paint()..color = const Color(0xE61E1B16));
       _text(c, banner, Offset(sz.width / 2, gr.center.dy - 44), 38, Colors.white,
           align: TextAlign.center, weight: FontWeight.w700, maxWidth: 300);
-      _text(c, dead ? 'دوس عشان تبدأ من تاني' : 'المرحلة اللي بعدها...',
+      _text(c, dead ? 'بترجع ورا خطوتين' : 'المرحلة اللي بعدها...',
           Offset(sz.width / 2, gr.center.dy + 12), 18,
           const Color(0xCCFFFFFF), align: TextAlign.center, maxWidth: 300);
     }
@@ -8821,7 +8783,7 @@ class GeidiGame extends FlameGame {
   }
 }
 
-enum _IconKind { hoe, jump, run }
+enum _IconKind { hoe, jump, left, right }
 
 class _Btn {
   final Offset c;
@@ -8831,7 +8793,8 @@ class _Btn {
   String get caption => switch (kind) {
         _IconKind.hoe => 'شوطة',
         _IconKind.jump => 'اقفز',
-        _IconKind.run => 'اجري',
+        _IconKind.left => '',
+        _IconKind.right => '',
       };
 }
 

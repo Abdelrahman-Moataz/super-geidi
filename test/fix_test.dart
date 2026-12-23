@@ -37,18 +37,24 @@ Future<dynamic> start(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('the stick keeps its thumb outside the tray', (tester) async {
+  testWidgets('the arrows work from a thumb that lands on them', (tester) async {
     final g = await start(tester);
-    // landscape: the thumbstick sits in the bottom-left corner of a 844x390 screen
-    final gesture = await tester.startGesture(const Offset(40, 336));
+    // landscape 844x390: the right arrow sits in the bottom-left corner
+    var rx = 0.0, ry = 0.0;
+    for (final c in g.debugControls()) {
+      if (c.startsWith('right:')) {
+        final parts = c.split(':')[1].split(',');
+        rx = double.parse(parts[0]);
+        ry = double.parse(parts[1]);
+      }
+    }
+    final gesture = await tester.startGesture(Offset(rx, ry));
     await frames(tester, 4);
-    await gesture.moveTo(const Offset(130, 276));
-    await frames(tester, 4);
-    print('ANALOG-OUTSIDE=${g.analog}');
+    print('ARROW-HELD=${g.analog}');
     expect(g.analog, greaterThan(0.5));
     await gesture.up();
     await frames(tester, 3);
-    print('ANALOG-RELEASED=${g.analog}');
+    print('ARROW-RELEASED=${g.analog}');
     expect(g.analog, 0);
     await settle(tester);
   });
@@ -79,7 +85,9 @@ void main() {
     print('DEAD=${g.dead} FINISHED=${g.finished} LIVES=${g.lives}');
     expect(g.dead, isTrue);
     expect(g.lives, 2);
-    expect(g.heartBlink, greaterThan(0));
+    // the corner does not blink: he does
+    expect(g.heartBlink, 0);
+    expect(g.invuln, greaterThan(0));
     await expectLater(
         find.byType(MaterialApp), matchesGoldenFile('shots/dead.png'));
     // two seconds of the level running, with no input at all
