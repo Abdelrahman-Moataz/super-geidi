@@ -84,63 +84,119 @@ void main() {
     expect(g.invuln, greaterThan(0), reason: 'no flash and no grace on return');
   });
 
-  test('the arrows and the buttons are where a thumb expects them', () {
+  test('the half he touches decides the way he walks', () {
     final g = fresh();
-    final layout = g.debugControls();
+    // a thumb on the left half: he walks left, from the frame it is held
+    g.onPointer({1: const Offset(160, 300)}, true);
+    for (var i = 0; i < 6; i++) {
+      g.update(1 / 60);
+    }
     // ignore: avoid_print
-    print('CONTROLS $layout');
-    final left = layout.firstWhere((c) => c.startsWith('left:'));
-    final right = layout.firstWhere((c) => c.startsWith('right:'));
-    final jump = layout.firstWhere((c) => c.startsWith('jump:'));
-    double x(String s) => double.parse(s.split(':')[1].split(',')[0]);
-    expect(x(left), lessThan(200), reason: 'left arrow is not on the left');
-    expect(x(right), lessThan(400), reason: 'right arrow is not on the left');
-    expect(x(jump), greaterThan(1080), reason: 'jump is not under the right thumb');
+    print('LEFT analog=${g.analog} vx=${g.vx.toStringAsFixed(0)}');
+    expect(g.analog, -1);
+    expect(g.vx, lessThan(-120));
+    g.onPointer({}, false);
+    // and the right half turns him round
+    g.onPointer({2: const Offset(1000, 300)}, true);
+    for (var i = 0; i < 12; i++) {
+      g.update(1 / 60);
+    }
+    // ignore: avoid_print
+    print('RIGHT analog=${g.analog} vx=${g.vx.toStringAsFixed(0)}');
+    expect(g.analog, 1);
+    expect(g.vx, greaterThan(200));
+    g.onPointer({}, false);
   });
 
-  test('holding right moves him and the jump button lifts him', () {
+  test('a tap moves him nowhere', () {
     final g = fresh();
-    final layout = g.debugControls();
-    List<double> at(String kind) {
-      final s = layout.firstWhere((c) => c.startsWith('$kind:'));
-      final p = s.split(':')[1].split(',');
-      return [double.parse(p[0]), double.parse(p[1])];
-    }
-
-    final r = at('right');
-    final j = at('jump');
-    g.onPointer({1: Offset(r[0], r[1])}, true);
+    final x0 = g.hx;
+    g.onPointer({1: const Offset(1000, 300)}, true);
+    g.onPointer({}, false); // straight back up, well under the hold
     for (var i = 0; i < 20; i++) {
       g.update(1 / 60);
     }
-    final moved = g.vx;
-    g.onPointer({}, false);
     // ignore: avoid_print
-    print('MOVE vx=${g.vx.toStringAsFixed(0)} moved=${moved.toStringAsFixed(0)}');
-    expect(moved, greaterThan(250), reason: 'the arrow did not move him');
-
-    final startY = g.hy;
-    g.onPointer({2: Offset(j[0], j[1])}, true);
-    g.update(1 / 60);
-    final airborne = g.hy < startY - 2;
-    g.onPointer({}, false);
-    // ignore: avoid_print
-    print('JUMP hy=${g.hy.toStringAsFixed(1)} from=$startY airborne=$airborne');
-    expect(airborne, isTrue, reason: 'the jump button did not lift him');
+    print('TAP moved=${(g.hx - x0).abs().toStringAsFixed(1)} vx=${g.vx}');
+    expect((g.hx - x0).abs(), lessThan(1.0));
   });
 
-  test('one press reaches full speed on the next frame', () {
+  test('a swipe up jumps and does not drag him sideways', () {
     final g = fresh();
-    final layout = g.debugControls();
-    final s = layout.firstWhere((c) => c.startsWith('right:'));
-    final p = s.split(':')[1].split(',');
-    g.onPointer({1: Offset(double.parse(p[0]), double.parse(p[1]))}, true);
-    for (var i = 0; i < 4; i++) {
+    final y0 = g.hy;
+    final x0 = g.hx;
+    g.onPointer({1: const Offset(1000, 400)}, true);
+    g.update(1 / 60);
+    g.onPointer({1: const Offset(1004, 320)}, false); // 80 px up, 4 px across
+    g.update(1 / 60);
+    final airborne = g.hy < y0 - 2;
+    // ignore: avoid_print
+    print('SWIPE vy=${g.vy.toStringAsFixed(0)} hy=${g.hy.toStringAsFixed(0)} '
+        'analog=${g.analog} dx=${(g.hx - x0).abs().toStringAsFixed(1)}');
+    expect(airborne, isTrue, reason: 'the swipe did not jump');
+    expect(g.analog, 0, reason: 'the swipe started a walk');
+    expect((g.hx - x0).abs(), lessThan(2.0), reason: 'the swipe moved him');
+    g.onPointer({}, false);
+  });
+
+  test('a double tap swings, and never moves him or makes him jump', () {
+    final g = fresh();
+    final x0 = g.hx;
+    final y0 = g.hy;
+    g.onPointer({1: const Offset(1000, 400)}, true);
+    g.onPointer({}, false);
+    for (var i = 0; i < 6; i++) {
       g.update(1 / 60);
     }
+    g.onPointer({1: const Offset(1002, 402)}, true);
+    g.onPointer({}, false);
+    g.update(1 / 60);
     // ignore: avoid_print
-    print('SNAP vx=${g.vx.toStringAsFixed(0)}');
-    expect(g.vx, greaterThan(300),
-        reason: 'the controls still lean into a run instead of answering');
+    print('DOUBLE swing=${g.swing.toStringAsFixed(2)} vx=${g.vx} vy=${g.vy} '
+        'dx=${(g.hx - x0).abs().toStringAsFixed(1)} '
+        'dy=${(g.hy - y0).abs().toStringAsFixed(1)}');
+    expect(g.swing, greaterThan(0), reason: 'the double tap did not swing');
+    expect(g.vx, 0, reason: 'the double tap moved him');
+    expect((g.hx - x0).abs(), lessThan(1.0));
+    expect((g.hy - y0).abs(), lessThan(1.0), reason: 'it made him jump');
   });
+
+  test('the gesture card shows once, on the first level, and a touch ends it',
+      () {
+    Save.seenTutorial = false; // another test in this file may have used it
+    final g = GeidiGame();
+    g.onGameResize(Vector2(1280, 720));
+    g.startLevel(0);
+    // ignore: avoid_print
+    print('CARD first=${g.showTutorial}');
+    expect(g.showTutorial, isTrue, reason: 'the first level shows no card');
+    g.onPointer({1: const Offset(600, 300)}, true);
+    // ignore: avoid_print
+    print('CARD afterTouch=${g.showTutorial}');
+    expect(g.showTutorial, isFalse, reason: 'a touch did not take it away');
+    g.startLevel(0);
+    // ignore: avoid_print
+    print('CARD again=${g.showTutorial}');
+    expect(g.showTutorial, isFalse, reason: 'it came back on the next level');
+  });
+
+  test('playing a stretch of the level with gestures only', () {
+    final g = fresh();
+    g.level.insects.clear();
+    g.level.insectKind.clear();
+    final x0 = g.hx;
+    var far = x0;
+    g.onPointer({1: const Offset(1100, 400)}, true);
+    for (var i = 0; i < 180; i++) {
+      g.update(1 / 60);
+      if (g.hx > far) far = g.hx;
+    }
+    // ignore: avoid_print
+    print('PLAY far=${far.toStringAsFixed(0)} from=$x0 dead=${g.dead} '
+        'lives=${g.lives}');
+    expect(far - x0, greaterThan(180),
+        reason: 'three seconds of holding the right half barely moved him');
+    g.onPointer({}, false);
+  });
+
 }

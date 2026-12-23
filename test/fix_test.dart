@@ -37,25 +37,28 @@ Future<dynamic> start(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('the arrows work from a thumb that lands on them', (tester) async {
+  testWidgets('a thumb on the right half walks him, a swipe up jumps him',
+      (tester) async {
     final g = await start(tester);
-    // landscape 844x390: the right arrow sits in the bottom-left corner
-    var rx = 0.0, ry = 0.0;
-    for (final c in g.debugControls()) {
-      if (c.startsWith('right:')) {
-        final parts = c.split(':')[1].split(',');
-        rx = double.parse(parts[0]);
-        ry = double.parse(parts[1]);
-      }
-    }
-    final gesture = await tester.startGesture(Offset(rx, ry));
-    await frames(tester, 4);
-    print('ARROW-HELD=${g.analog}');
-    expect(g.analog, greaterThan(0.5));
-    await gesture.up();
+    final x0 = g.hx;
+    // a real thumb on the right half of the screen, through the real widgets
+    final down = await tester.startGesture(const Offset(700, 200));
+    await frames(tester, 8);
+    final walked = g.analog;
+    await frames(tester, 10);
+    final moved = g.hx - x0;
+    // and a swipe up from the same thumb
+    await down.moveBy(const Offset(0, -90));
     await frames(tester, 3);
-    print('ARROW-RELEASED=${g.analog}');
-    expect(g.analog, 0);
+    final jumped = g.vy < 0 || g.hy < 560;
+    await down.up();
+    await frames(tester, 2);
+    // ignore: avoid_print
+    print('GESTURE analog=$walked moved=${moved.toStringAsFixed(0)} '
+        'jumped=$jumped analogAfter=${g.analog}');
+    expect(walked, 1.0, reason: 'the right half did not walk him');
+    expect(moved, greaterThan(30), reason: 'the walk did not carry him');
+    expect(jumped, isTrue, reason: 'the swipe up did not jump');
     await settle(tester);
   });
 

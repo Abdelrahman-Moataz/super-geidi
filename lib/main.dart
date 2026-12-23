@@ -42,6 +42,7 @@ class Save {
   static const String _kDone4 = 'sg.done4';
   static const String _kDone5 = 'sg.done5';
   static const String _kVer = 'sg.ver';
+  static const String _kTip = 'sg.tip';
 
   /// The shape of the file. Bumped whenever a key changes meaning, so an old
   /// phone can be brought forward instead of quietly misread.
@@ -64,6 +65,7 @@ class Save {
   static int done4Mask = 0; // one bit per finished level in النخل
   static int done5Mask = 0; // one bit per finished level in الصحراوي
   static bool musicOn = true; // the sound switch, remembered
+  static bool seenTutorial = false; // the gesture card has been shown once
   static bool loaded = false;
   static bool _dirty = false; // something changed since the last flush
   static SharedPreferences? _p;
@@ -115,6 +117,7 @@ class Save {
       charIndex = _p!.getInt(_kChar) ?? 0;
       doneMask = _p!.getInt(_kDone) ?? 0;
       musicOn = _p!.getBool(_kMusic) ?? true;
+      seenTutorial = _p!.getBool(_kTip) ?? false;
       done2Mask = _p!.getInt(_kDone2) ?? 0;
       done3Mask = _p!.getInt(_kDone3) ?? 0;
       done4Mask = _p!.getInt(_kDone4) ?? 0;
@@ -286,6 +289,7 @@ class Save {
       await put(() => p.setInt(_kDone4, Save.done4Mask));
       await put(() => p.setInt(_kDone5, Save.done5Mask));
       await put(() => p.setBool(_kMusic, Save.musicOn));
+      await put(() => p.setBool(_kTip, Save.seenTutorial));
       await put(() => p.setInt(_kVer, saveVersion));
     } catch (_) {
       // a write that failed leaves the values in memory for the next attempt
@@ -516,7 +520,19 @@ class _HomePageState extends State<HomePage> {
     final w = mq.size.width;
     final h = mq.size.height;
     final short = h < 480;
-    final titleSize = (w * 0.105).clamp(24.0, short ? 34.0 : 52.0);
+    // Everything here is sized from the HEIGHT as well as the width. A phone in
+    // landscape with the browser's bars on it is about 360 px tall, and a
+    // browser in desktop mode can be shorter still; sized from the width alone
+    // the title and the three rows ate the screen and squeezed the art into a
+    // strip. The art now always keeps at least a quarter of the height.
+    final k = (h / 430).clamp(0.62, 1.15);
+    final titleSize =
+        math.min(w * 0.105, h * 0.15).clamp(18.0, short ? 34.0 : 52.0);
+    final btnH = (short ? 40.0 : 58.0) * k;
+    final smallH = (short ? 34.0 : 46.0) * k;
+    final tight = h < 360; // no room for the download row as well
+    final noTag = h < 300; // an extremely short window keeps only what matters
+    final noCredit = h < 250;
     return Scaffold(
       backgroundColor: const Color(0xFF14200F),
       body: Directionality(
@@ -524,7 +540,7 @@ class _HomePageState extends State<HomePage> {
         child: SafeArea(
           child: Column(
             children: [
-              const SizedBox(height: 6),
+              SizedBox(height: 6 * k),
               Text('سوبر جعيدي',
                   textAlign: TextAlign.center,
                   style: TextStyle(
@@ -543,12 +559,12 @@ class _HomePageState extends State<HomePage> {
               // the title's drop shadow falls about 20 px below its own box, so
               // the tagline gets a gap to sit in: without it the shadow lands
               // on the words and eats the top of the line
-              SizedBox(height: short ? 8 : 6),
+              SizedBox(height: (short ? 8 : 6) * k),
               // the tagline sits on the sky, not in a pill: a dark chip under a
               // big title reads as a speck at desktop width and worse on a
               // 390 px phone, and this is the first screen he sees
-              Padding(
-                padding: EdgeInsets.only(bottom: short ? 2 : 4),
+              if (!noTag) Padding(
+                padding: EdgeInsets.only(bottom: (short ? 2 : 4) * k),
                 child: Text('مغامرة في أرض الصعيد',
                     textAlign: TextAlign.center,
                     style: TextStyle(
@@ -578,33 +594,35 @@ class _HomePageState extends State<HomePage> {
                   ),
                 ),
               ),
-              Padding(
-                // tight enough that the three rows fit a 414 px landscape
-                // phone without the last one hanging off the bottom
-                padding: const EdgeInsets.fromLTRB(20, 2, 20, 8),
+              ConstrainedBox(
+                // the rows below the art never take more than half the screen,
+                // so the art can never be squeezed into a strip
+                constraints: BoxConstraints(maxHeight: h * 0.52),
+                child: Padding(
+                padding: EdgeInsets.fromLTRB(20, 2 * k, 20, 8 * k),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     geidiButton('ابدأ اللعبة',
                         primary: true,
-                        height: short ? 44 : null,
-                        textSize: short ? 20 : null,
+                        height: btnH,
+                        textSize: (short ? 20.0 : 24.0) * k,
                         onTap: () => _open(const GamePage(fromHome: true))),
-                    SizedBox(height: short ? 6 : 8),
+                    SizedBox(height: (short ? 6 : 8) * k),
                     Row(
                       children: [
                         Expanded(
                           child: geidiButton('الدكان',
-                              height: short ? 38 : null,
-                              textSize: short ? 16 : null,
+                              height: smallH,
+                              textSize: (short ? 16.0 : 18.0) * k,
                               onTap: () => _open(const GamePage(
                                   startShop: true, fromHome: true))),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
                           child: geidiButton('المراحل',
-                              height: short ? 38 : null,
-                              textSize: short ? 16 : null,
+                              height: smallH,
+                              textSize: (short ? 16.0 : 18.0) * k,
                               onTap: () => _open(const GamePage(
                                   startSelect: true, fromHome: true))),
                         ),
@@ -613,18 +631,18 @@ class _HomePageState extends State<HomePage> {
                     // On the web the game also lives on a phone: one button
                     // here, pointing at the fixed download, so there is only
                     // ever one page to remember.
-                    if (kIsWeb) ...[
-                      SizedBox(height: short ? 4 : 6),
+                    if (kIsWeb && !tight) ...[
+                      SizedBox(height: (short ? 4 : 6) * k),
                       SizedBox(
-                        height: short ? 30 : 40,
+                        height: 30 * k,
                         child: geidiButton('نزّل للأندرويد',
-                            height: short ? 30 : 40,
-                            textSize: short ? 14 : null,
+                            height: 30 * k,
+                            textSize: (short ? 14.0 : 15.0) * k,
                             onTap: dl.openApk),
                       ),
                     ],
-                    Padding(
-                      padding: EdgeInsets.only(top: short ? 3 : 6),
+                    if (!noCredit) Padding(
+                      padding: EdgeInsets.only(top: (short ? 3 : 6) * k),
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onTap: openBrand,
@@ -632,7 +650,7 @@ class _HomePageState extends State<HomePage> {
                             textAlign: TextAlign.center,
                             style: TextStyle(
                                 fontFamily: _font ? 'Cairo' : null,
-                                fontSize: short ? 10 : 12,
+                                fontSize: (short ? 10.0 : 12.0) * k,
                                 letterSpacing: 0.6,
                                 fontWeight: FontWeight.w600,
                                 decoration: TextDecoration.underline,
@@ -641,6 +659,7 @@ class _HomePageState extends State<HomePage> {
                       ),
                     ),
                   ],
+                ),
                 ),
               ),
             ],
@@ -3699,77 +3718,122 @@ class GeidiGame extends FlameGame {
     return groundY - viewH * groundFrac;
   }
 
-  // Two big arrows on the left and two big buttons on the right, fixed in
-  // place, the way an old Flash game put its controls on the screen. There is
-  // no stick to find with the thumb and no run button to hold: he moves at one
-  // good pace, and the only things to press are left, right, jump and swing.
-  List<_Btn> _arrows(Size sz) {
-    final band = _bandHeight(sz);
-    final portrait = sz.height > sz.width;
-    final trayTop = sz.height - insetBottom - band;
-    const gap = 10.0, edge = 10.0;
-    var r = math.min(band * (portrait ? 0.34 : 0.32),
-        (sz.width / 2 - 2 * edge - gap) / 4);
-    r = r.clamp(22.0, 58.0);
-    final cy = trayTop + band * (portrait ? 0.36 : 0.38);
-    return [
-      _Btn(Offset(edge + r, cy), r, _IconKind.left),
-      _Btn(Offset(edge + 3 * r + gap, cy), r, _IconKind.right),
-    ];
+  // ------------------------------------------------------------- gestures
+  // No buttons on the screen at all. He touches the half he wants to walk
+  // toward, swipes up to jump and double-taps to swing. The three rules that
+  // make that feel right instead of fighting him:
+  //   - a tap never moves him: the walk starts after the touch has been held
+  //     for a moment, or the moment the thumb slides sideways, so a tap and a
+  //     double-tap cost him nothing,
+  //   - a swipe up is a jump and nothing else: once it is read, that touch
+  //     stops steering, so a jump cannot drag him sideways,
+  //   - a double-tap is one swing, never a swing plus a step.
+  bool showTutorial = false;
+  double tutorialT = 0;
+  int? touchId;
+  Offset touchStart = Offset.zero;
+  Offset touchPos = Offset.zero;
+  double touchHeld = 0; // seconds this thumb has been down
+  bool touchSwiped = false; // the swipe-up already fired for this touch
+  bool touchSlid = false; // the thumb moved sideways, so it is a walk
+  double lastTapAt = -10; // game clock of the previous tap
+  bool jumpTap = false;
+  bool strikeTap = false;
+
+  // how long a thumb rests before it counts as a walk, and how far it has to
+  // slide to count at once
+  static const double _holdWalk = 0.07;
+  static const double _slideWalk = 9.0;
+  static const double _swipeUp = 34.0;
+  static const double _tapLen = 0.28;
+  static const double _doubleGap = 0.36;
+
+  void _dismissTutorial() {
+    if (!showTutorial) return;
+    showTutorial = false;
+    Save.seenTutorial = true;
+    Save.write(straw: straw, owned: ownedMask, charIndex: charIndex);
+    Save.flush();
   }
 
-  List<_Btn> _buttons(Size sz) {
-    final band = _bandHeight(sz);
-    final portrait = sz.height > sz.width;
-    final trayTop = sz.height - insetBottom - band;
-    const gap = 10.0, edge = 10.0;
-    var r = math.min(band * (portrait ? 0.34 : 0.32),
-        (sz.width / 2 - 2 * edge - gap) / 4);
-    r = r.clamp(22.0, 58.0);
-    final cy = trayTop + band * (portrait ? 0.36 : 0.38);
-    // the jump is the biggest thing on the screen: jumping is the one press
-    // that has to land every time
-    return [
-      _Btn(Offset(sz.width - (edge + 3 * r + gap), cy), r * 0.82, _IconKind.hoe),
-      _Btn(Offset(sz.width - (edge + r), cy), r * 1.10, _IconKind.jump),
-    ];
+  void _requestJump() {
+    if (dead) return;
+    jumpTap = true;
   }
 
-  // A press counts anywhere in a ring a little wider than the button, so a
-  // thumb that lands near it still works, and nothing has to be dragged or
-  // held in a particular spot.
+  void _requestStrike() {
+    if (dead) return;
+    strikeTap = true;
+  }
+
   void onPointer(Map<int, Offset> points, bool isDown) {
     left = right = jumpHeld = attackHeld = false;
     analog = 0;
     final sz = size.toSize();
 
-    if (points.isEmpty) return;
+    if (showTutorial) _dismissTutorial();
+
+    if (points.isEmpty) {
+      // the last thumb came up: decide what that touch was
+      if (touchId != null) {
+        final tap = !touchSwiped &&
+            !touchSlid &&
+            touchHeld < _tapLen;
+        if (tap) {
+          if (t - lastTapAt < _doubleGap) {
+            _requestStrike();
+            lastTapAt = -10;
+          } else {
+            lastTapAt = t;
+          }
+        }
+        touchId = null;
+        touchHeld = 0;
+        touchSwiped = false;
+        touchSlid = false;
+      }
+      return;
+    }
     if (dead) {
       // a tap only skips the wait; the level would have carried on by itself
       if (isDown) _respawn();
       return;
     }
-    for (final p in points.values) {
-      for (final b in _arrows(sz)) {
-        if ((p - b.c).distance <= b.r * 1.25) {
-          if (b.kind == _IconKind.left) {
-            left = true;
-          } else {
-            right = true;
-          }
-        }
-      }
-      for (final b in _buttons(sz)) {
-        if ((p - b.c).distance <= b.r * 1.22) {
-          if (b.kind == _IconKind.jump) {
-            jumpHeld = true;
-          } else {
-            attackHeld = true;
-          }
-        }
-      }
+    // one thumb drives him; a second one is ignored rather than fighting it
+    if (touchId == null || !points.containsKey(touchId)) {
+      touchId = points.keys.first;
+      touchStart = points[touchId]!;
+      touchPos = touchStart;
+      touchHeld = 0;
+      touchSwiped = false;
+      touchSlid = false;
     }
-    analog = (right ? 1.0 : 0.0) + (left ? -1.0 : 0.0);
+    final p = points[touchId]!;
+    touchPos = p;
+    final dx = p.dx - touchStart.dx;
+    final up = touchStart.dy - p.dy;
+
+    // a swipe up is a jump, and from then on this touch stops steering
+    if (!touchSwiped && up > _swipeUp) {
+      touchSwiped = true;
+      _requestJump();
+    }
+    if (dx.abs() > _slideWalk) touchSlid = true;
+  }
+
+  // The walk is decided every frame from the thumb that is down, not only when
+  // the finger moves: a thumb that just rests on one half has to keep him
+  // walking, and a tap that is already over has to leave him still.
+  void _applyTouch(Size sz) {
+    if (touchId == null || dead || touchSwiped) {
+      analog = 0;
+      return;
+    }
+    if (!touchSlid && touchHeld < _holdWalk) {
+      analog = 0;
+      return;
+    }
+    analog = touchPos.dx < sz.width * 0.5 ? -1.0 : 1.0;
   }
 
   // He comes back two steps behind where he fell, with a moment of grace and
@@ -4187,6 +4251,13 @@ class GeidiGame extends FlameGame {
       _setMusicVolume(_musicVol);
     }
     if (invuln > 0) invuln -= dt;
+    if (touchId != null) touchHeld += dt;
+    _applyTouch(size.toSize());
+    if (showTutorial) {
+      tutorialT += dt;
+      // it never blocks play: after a few seconds it goes on its own
+      if (tutorialT > 7.0) _dismissTutorial();
+    }
     if (swingCd > 0) swingCd -= dt;
     if (swing > 0) swing -= dt;
     if (shake > 0) shake -= dt;
@@ -4274,6 +4345,27 @@ class GeidiGame extends FlameGame {
     if (vx != 0) facingRight = vx > 0;
     hx += vx * dt;
 
+    // a swipe up asks for a jump; a double tap asks for a swing
+    if (jumpTap) {
+      jumpBuf = 0.18;
+      jumpTap = false;
+    }
+    if (strikeTap) {
+      strikeTap = false;
+      if (swingCd <= 0) {
+        if (flower) {
+          shots.add(_Shot(hx + (facingRight ? 26 : -26), hy - 42,
+              facingRight ? 640.0 : -640.0));
+          swingCd = 0.30;
+          _play('hoe', 0.55);
+        } else {
+          swing = 0.34;
+          swingCd = beans ? 0.26 : 0.5;
+          _play('hoe');
+          _say('voice_attack');
+        }
+      }
+    }
     // jump with coyote time and buffer
     if (onGround) coyote = 0.15; else if (coyote > 0) coyote -= dt;
     if (jumpHeld && !prevJump) jumpBuf = 0.18; else if (jumpBuf > 0) jumpBuf -= dt;
@@ -5110,15 +5202,6 @@ class GeidiGame extends FlameGame {
   // verification hook: bump a block the way his head does
   void debugBump(int i) => _bumpBlock(i);
 
-  // verification hook: the controls as they are actually laid out, so a test
-  // presses where the buttons really are and not where they used to be
-  List<String> debugControls() => [
-        for (final b in _arrows(size.toSize()))
-          '${b.kind.name}:${b.c.dx.round()},${b.c.dy.round()},${b.r.round()}',
-        for (final b in _buttons(size.toSize()))
-          '${b.kind.name}:${b.c.dx.round()},${b.c.dy.round()},${b.r.round()}',
-      ];
-
   // verification hook: the insects' middles, as the collision sees them
   List<double> debugInsectYs() => [
         for (var i = 0; i < level.insects.length; i++)
@@ -5189,6 +5272,13 @@ class GeidiGame extends FlameGame {
     banner = '';
     bannerT = 0;
     t = 0;
+    // the four gestures, once, on the first level he ever opens
+    if (levelIndex == 0 && !Save.seenTutorial && !_autoWalk) {
+      showTutorial = true;
+      tutorialT = 0;
+    } else {
+      showTutorial = false;
+    }
     abPulse = 0;
     _bgPic?.dispose();
     _bgPic = null;
@@ -5266,6 +5356,7 @@ class GeidiGame extends FlameGame {
     canvas.restore();
 
     _drawHud(canvas, sz, gr);
+    _drawTutorial(canvas, sz, gr);
     _drawPowerHud(canvas, sz);
     _drawTip(canvas, sz, gr);
   }
@@ -8408,6 +8499,51 @@ class GeidiGame extends FlameGame {
         swing: swing,
         style: 3);
 
+  // The gesture card: four lines, in Arabic, over the level on the first level
+  // only. It fades in, waits, and goes; a touch anywhere takes it away sooner.
+  void _drawTutorial(Canvas c, Size sz, Rect gr) {
+    if (!showTutorial) return;
+    final a = (tutorialT < 0.25
+            ? tutorialT / 0.25
+            : (tutorialT > 6.2 ? (7.0 - tutorialT) / 0.8 : 1.0))
+        .clamp(0.0, 1.0);
+    if (a <= 0) return;
+    final w = math.min(sz.width * 0.86, 520.0);
+    final lines = <List<String>>[
+      ['المس نص الشاشة الشمال', 'امشي شمال'],
+      ['المس نص الشاشة اليمين', 'امشي يمين'],
+      ['اسحب صباعك لفوق', 'انط'],
+      ['دوس مرتين ورا بعض', 'اضرب بالشبوت'],
+    ];
+    final rowH = math.min(38.0, sz.height * 0.085);
+    final h = rowH * lines.length + 86;
+    final rect = Rect.fromCenter(
+        center: Offset(gr.center.dx, gr.center.dy - 10), width: w, height: h);
+    final rr = RRect.fromRectAndRadius(rect, const Radius.circular(20));
+    c.drawRRect(rr, Paint()..color = Color.fromRGBO(20, 16, 10, 0.96 * a));
+    c.drawRRect(
+        rr,
+        Paint()
+          ..color = Color.fromRGBO(255, 231, 168, 0.85 * a)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2.5);
+    _text(c, 'إزاي تلعب', Offset(rect.center.dx, rect.top + 22), 22,
+        Color.fromRGBO(255, 243, 210, a),
+        align: TextAlign.center, weight: FontWeight.w900, maxWidth: w - 24);
+    for (var i = 0; i < lines.length; i++) {
+      final y = rect.top + 56 + i * rowH;
+      _text(c, lines[i][0], Offset(rect.center.dx - w * 0.24, y), 15,
+          Color.fromRGBO(255, 243, 210, a),
+          align: TextAlign.center, maxWidth: w * 0.5);
+      _text(c, lines[i][1], Offset(rect.center.dx + w * 0.24, y), 15,
+          Color.fromRGBO(140, 220, 140, a),
+          align: TextAlign.center, weight: FontWeight.w800, maxWidth: w * 0.42);
+    }
+    _text(c, 'دوس في أي مكان وتبدأ', Offset(rect.center.dx, rect.bottom - 20), 13,
+        Color.fromRGBO(255, 243, 210, 0.8 * a),
+        align: TextAlign.center, maxWidth: w - 20);
+  }
+
   void _drawHud(Canvas c, Size sz, Rect gr) {
     final band = _bandHeight(sz);
     final trayTop = sz.height - insetBottom - band;
@@ -8460,10 +8596,6 @@ class GeidiGame extends FlameGame {
           Paint()
             ..shader = ui.Gradient.radial(
                 at, r, [const Color(0x66140C05), const Color(0x00140C05)]));
-    }
-
-    for (final b in _buttons(sz)) {
-      pool(b.c, b.r * 1.7);
     }
 
     // foreground grass at the foot of the field: it now sits at the top of the
@@ -8531,77 +8663,6 @@ class GeidiGame extends FlameGame {
       _text(c, 'x$mul', Offset(sz.width - pillW - 24 - chipW / 2, 17 + insetTop), 20 * pop,
           const Color(0xFFFFE28A),
           align: TextAlign.center, weight: FontWeight.w700, maxWidth: chipW);
-    }
-
-    // control buttons: same shape, same spacing, mirrored left and right
-    for (final b in [..._arrows(sz), ..._buttons(sz)]) {
-      c.drawCircle(b.c, b.r, Paint()..color = const Color(0xFF241F17));
-      c.drawCircle(b.c.translate(0, -2), b.r - 2, Paint()..color = const Color(0xFF3A3226));
-      c.drawCircle(b.c, b.r, Paint()
-        ..color = const Color(0x66FFE7A8)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.5);
-      final icon = Paint()
-        ..color = const Color(0xFFFFF3D2)
-        ..style = PaintingStyle.fill;
-      final rr = b.r;
-      switch (b.kind) {
-        case _IconKind.jump:
-          c.drawPath(Path()
-            ..moveTo(b.c.dx, b.c.dy - rr * 0.46)
-            ..lineTo(b.c.dx + rr * 0.40, b.c.dy + rr * 0.04)
-            ..lineTo(b.c.dx + rr * 0.16, b.c.dy + rr * 0.04)
-            ..lineTo(b.c.dx + rr * 0.16, b.c.dy + rr * 0.44)
-            ..lineTo(b.c.dx - rr * 0.16, b.c.dy + rr * 0.44)
-            ..lineTo(b.c.dx - rr * 0.16, b.c.dy + rr * 0.04)
-            ..lineTo(b.c.dx - rr * 0.40, b.c.dy + rr * 0.04)
-            ..close(), icon);
-          break;
-        case _IconKind.left:
-        case _IconKind.right:
-          // one arrow pointing the way the button moves him: no guessing
-          final chev = Paint()
-            ..color = const Color(0xFFFFF3D2)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = rr * 0.18
-            ..strokeCap = StrokeCap.round
-            ..strokeJoin = StrokeJoin.round;
-          final sd = b.kind == _IconKind.left ? -1.0 : 1.0;
-          for (final base in [0.04, -0.24]) {
-            c.drawPath(
-                Path()
-                  ..moveTo(b.c.dx + sd * base * rr, b.c.dy - rr * 0.44)
-                  ..lineTo(b.c.dx + sd * (base + 0.38) * rr, b.c.dy)
-                  ..lineTo(b.c.dx + sd * base * rr, b.c.dy + rr * 0.44),
-                chev);
-          }
-          break;
-        case _IconKind.hoe:
-          final stick = Paint()
-            ..color = const Color(0xFFC79A5B)
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = rr * 0.14
-            ..strokeCap = StrokeCap.round;
-          c.drawLine(b.c.translate(-rr * 0.26, -rr * 0.42), b.c.translate(rr * 0.18, rr * 0.34), stick);
-          final blade = Paint()..color = const Color(0xFFD8DBE0);
-          c.drawPath(Path()
-            ..moveTo(b.c.dx + rr * 0.04, b.c.dy + rr * 0.30)
-            ..lineTo(b.c.dx + rr * 0.46, b.c.dy + rr * 0.10)
-            ..lineTo(b.c.dx + rr * 0.30, b.c.dy + rr * 0.46)
-            ..close(), blade);
-          break;
-      }
-      // the word under a button stays inside the screen, whatever the tray
-      // numbers do later: it was drawn past the bottom edge and read as half a
-      // word in landscape
-      final capY = math.min(b.c.dy + b.r + 3, sz.height - insetBottom - 18);
-      // a dark halo under the word, because it now sits on crops and water
-      for (final d in const [Offset(-1.2, 0), Offset(1.2, 0), Offset(0, -1.2), Offset(0, 1.2)]) {
-        _text(c, b.caption, Offset(b.c.dx + d.dx, capY + d.dy), 15,
-            const Color(0x99000000), align: TextAlign.center, maxWidth: 120);
-      }
-      _text(c, b.caption, Offset(b.c.dx, capY), 15,
-          const Color(0xFFFFF3D2), align: TextAlign.center, maxWidth: 120);
     }
 
     // The fight says what it is before it starts: a red warning while the
@@ -8781,21 +8842,6 @@ class GeidiGame extends FlameGame {
     final dx = align == TextAlign.center ? at.dx - tp.width / 2 : at.dx;
     tp.paint(c, Offset(dx, at.dy));
   }
-}
-
-enum _IconKind { hoe, jump, left, right }
-
-class _Btn {
-  final Offset c;
-  final double r;
-  final _IconKind kind;
-  _Btn(this.c, this.r, this.kind);
-  String get caption => switch (kind) {
-        _IconKind.hoe => 'شوطة',
-        _IconKind.jump => 'اقفز',
-        _IconKind.left => '',
-        _IconKind.right => '',
-      };
 }
 
 extension on Color {
