@@ -5,11 +5,11 @@
 // they are first played).
 //
 // Updates: the cache name carries the build version, and the deploy script
-// rewrites 1.0.43 on every upload, so the browser sees a changed worker,
+// rewrites 1.0.44 on every upload, so the browser sees a changed worker,
 // installs it, and drops the previous cache. Navigations are network-first,
 // so a new deploy is picked up on the next load rather than being stuck on the
 // cached shell.
-const VERSION = '1.0.43';
+const VERSION = '1.0.44';
 const CACHE = 'supergeidi-' + VERSION;
 const SHELL = ['./', 'index.html', 'manifest.json', 'flutter_bootstrap.js'];
 
