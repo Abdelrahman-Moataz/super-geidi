@@ -670,9 +670,12 @@ class _HomePageState extends State<HomePage> {
                   builder: (ctx, box) => ClipRect(
                     child: CustomPaint(
                       size: Size(box.maxWidth, box.maxHeight),
+                      // the one he picked, not جعيدي every time: this is the
+                      // screen he sees right after the shop, and it was the
+                      // reason a new character seemed not to take
                       painter: _HomePainter(
                           t: 2.4,
-                          spec: cast[0],
+                          spec: cast[Save.charIndex],
                           groundY: box.maxHeight * 0.84),
                     ),
                   ),
