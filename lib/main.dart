@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'haptics_stub.dart' if (dart.library.js_interop) 'haptics_web.dart' as haptics;
+import 'bootlog.dart';
 import 'credit_link.dart';
 import 'download_stub.dart' if (dart.library.js_interop) 'download_web.dart' as dl;
 import 'package:flutter/foundation.dart' show kIsWeb, visibleForTesting;
@@ -14,6 +15,10 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> main() async {
+  // read the previous run's log before anything else, so a run that dies
+  // leaves the next one a record of how far it got
+  bootInit();
+  bootLine('main entered');
   // Startup is not allowed to fail. A save file that will not read, an asset
   // that will not load, a frame that throws: each of those is logged and
   // stepped over, and the game still comes up. A phone that shows nothing at
@@ -21,6 +26,7 @@ Future<void> main() async {
   final trouble = <String>[];
   void note(String where, Object e, [StackTrace? st]) {
     trouble.add('$where: $e');
+    bootLine('failed $where: $e');
     // ignore: avoid_print
     print('GEIDI startup $where failed: $e');
     if (st != null) {
@@ -31,6 +37,7 @@ Future<void> main() async {
 
   try {
     WidgetsFlutterBinding.ensureInitialized();
+    bootLine('binding ok');
   } catch (e, st) {
     note('binding', e, st);
   }
@@ -51,6 +58,7 @@ Future<void> main() async {
 
   try {
     await Save.load();
+    bootLine('save ok: straw=${Save.straw} char=${Save.charIndex}');
   } catch (e, st) {
     note('save', e, st);
   }
@@ -65,6 +73,12 @@ Future<void> main() async {
   }
   try {
     runApp(const GeidiApp());
+    bootLine('runApp ok');
+    // the last line a healthy run writes: if the next start cannot find it,
+    // the run that wrote the rest of the file died before it drew anything
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      bootLine('first frame');
+    });
   } catch (e, st) {
     note('runApp', e, st);
     runApp(const _StartupCard(detail: 'تعذر بدء اللعبة'));
@@ -382,6 +396,58 @@ class Save {
   }
 }
 
+/// The previous run's last lines, on the first screen after a run that died.
+class BootLogBanner extends StatefulWidget {
+  const BootLogBanner({super.key});
+
+  @override
+  State<BootLogBanner> createState() => _BootLogBannerState();
+}
+
+class _BootLogBannerState extends State<BootLogBanner> {
+  bool hidden = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (hidden) return const SizedBox.shrink();
+    final lines = bootPrev.length > 8
+        ? bootPrev.sublist(bootPrev.length - 8)
+        : bootPrev;
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: GestureDetector(
+        onTap: () => setState(() => hidden = true),
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(8, 6, 8, 8),
+          decoration: BoxDecoration(
+            color: const Color(0xF216120C),
+            borderRadius: BorderRadius.circular(10),
+            border: Border.all(color: const Color(0xFFB8543E), width: 1.5),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const Text('التشغيل اللي فات وقف قبل ما يرسم: (دوس تخفيه)',
+                  style: TextStyle(
+                      fontFamily: 'Cairo',
+                      fontSize: 11,
+                      color: Color(0xFFFFC24A),
+                      fontWeight: FontWeight.w700)),
+              for (final l in lines)
+                Text(l,
+                    style: const TextStyle(
+                        fontFamily: 'Cairo',
+                        fontSize: 9.5,
+                        color: Color(0xFFE8DFC8))),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class GeidiApp extends StatelessWidget {
   /// Tests turn this off. The Cairo font finishes loading through a platform
   /// message, and in a fake-async widget test that message can arrive after the
@@ -407,6 +473,12 @@ class GeidiApp extends StatelessWidget {
             children: [
               if (child != null) Positioned.fill(child: child),
               if (portrait) const Positioned.fill(child: RotateGate()),
+              // the run before this one died before it drew a frame: show what
+              // it managed to write, so a phone that closes on launch still
+              // leaves a readable trace instead of nothing at all
+              if (bootCrashed && bootPrev.isNotEmpty)
+                const Positioned(
+                    left: 8, right: 8, top: 6, child: BootLogBanner()),
             ],
           );
         },
