@@ -125,6 +125,12 @@ class _StartupCard extends StatelessWidget {
 // and it is flushed to disk at the moments a run can end: the flag, the pause
 // panel, the shop, and the app going to the background. Writing the whole file
 // on every straw made cheap phones stutter mid-run for nothing.
+/// A build compiled with --dart-define=UNLOCKED=true opens everything: every
+/// level, every character, and enough straw that money never blocks a choice.
+/// It is a compile-time constant, so the normal build has no code path that can
+/// turn it on, and the save he already has is only read, never written over.
+const bool kUnlocked = bool.fromEnvironment('UNLOCKED');
+
 class Save {
   static const String _kStraw = 'sg.straw';
   static const String _kOwned = 'sg.owned';
@@ -232,6 +238,19 @@ class Save {
         // the canal mask it did not write reads as empty, which is correct
         version = saveVersion;
         await _p!.setInt(_kVer, version);
+      }
+      if (kUnlocked) {
+        // the test build: everything finished, everything bought, plenty of
+        // straw. It writes nothing back, so his own save is untouched.
+        straw = 99999;
+        ownedMask = (1 << cast.length) - 1;
+        doneMask = _landBits;
+        done2Mask = _landBits;
+        done3Mask = _landBits;
+        done4Mask = _landBits;
+        done5Mask = _landBits;
+        seenTutorial = true;
+        seenDemo = true;
       }
       if (charIndex < 0 || charIndex >= cast.length || !_owns(charIndex)) {
         charIndex = 0;
@@ -697,6 +716,23 @@ class _HomePageState extends State<HomePage> {
           child: Column(
             children: [
               SizedBox(height: 6 * k),
+              if (kUnlocked)
+                Container(
+                  margin: const EdgeInsets.only(bottom: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF7A2F1E),
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(color: const Color(0xFFFFC24A)),
+                  ),
+                  child: Text('نسخة تجريبية مفتوحة — كل حاجة متاحة',
+                      style: TextStyle(
+                          fontFamily: _font ? 'Cairo' : null,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                          color: const Color(0xFFFFE9B0))),
+                ),
               Text('سوبر جعيدي',
                   textAlign: TextAlign.center,
                   style: TextStyle(
