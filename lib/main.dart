@@ -5723,13 +5723,19 @@ class GeidiGame extends FlameGame {
       // gravity of that frame counted as falling, which on a bug that sits on
       // the ground line is every frame he walks past it: bugs died from him
       // getting close, with nothing pressed.
-      // measured against the TOP of the bug, not its middle: a bug standing
-      // on the ground has its middle about 18 px up, and a rule phrased around
-      // the middle puts a walking hero within a couple of pixels of a stomp
+      // The stomp box, measured against the bug's own sprite: its dome is 40
+      // wide and 26 tall, centred on iy, so its top is iy-13 and its bottom is
+      // iy+13. His feet have to be inside that vertical band (a few px of grace
+      // above the top for a fast fall) and within the bug's own width, and he
+      // has to be coming down. Before this it was 44 px either side of the
+      // centre and "anywhere above the bug's top", so a long jump sailing 100
+      // px over a bug flattened it without touching it.
       final bugTop = iy - 13;
-      final stomp = (hx - ix).abs() < 44 &&
-          (hy <= bugTop + 8 ||
-              (fallVy > 100 && prevHy <= bugTop + 16));
+      final bugBottom = iy + 13;
+      final stomp = (hx - ix).abs() < 24 &&
+          hy >= bugTop - 8 &&
+          hy <= bugBottom &&
+          (fallVy > 60 || prevHy <= bugTop);
       // a side hit only counts when his body really overlaps the bug, not when
       // he passes inside a circle drawn round its middle
       final bodyHit = (hx - ix).abs() < 28 && hy > iy - 14 && hy - 76 < iy + 14;
