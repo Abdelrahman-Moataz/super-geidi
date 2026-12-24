@@ -1,0 +1,83 @@
+name: Game debug APK
+
+# The real game, built in DEBUG so nothing is minified, then re-signed with the
+# release keystore so it installs straight over the release APK and keeps the
+# save. This is the test for a release-only R8 failure: same code, same package
+# id, same signature, no minifier.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  debug:
+    name: Debug APK, release-signed
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: flame
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.50.3"
+
+      - name: Restore the release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > android/app/upload-keystore.jks
+          printf 'storeFile=upload-keystore.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' \
+            "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD" > android/key.properties
+
+      - name: Give Gradle enough heap
+        run: sed -i 's/^org.gradle.jvmargs=.*/org.gradle.jvmargs=-Xmx4096m -XX:MaxMetaspaceSize=1024m/' android/gradle.properties
+
+      - name: Install packages
+        run: flutter pub get
+
+      - name: Build the debug APK
+        run: |
+          flutter build apk --debug \
+            --build-name 1.0.51 \
+            --build-number 52
+
+      - name: Re-sign it with the release keystore
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)
+          APK=build/app/outputs/flutter-apk/app-debug.apk
+          "$BT/zipalign" -p -f 4 "$APK" aligned.apk
+          "$BT/apksigner" sign \
+            --ks android/app/upload-keystore.jks \
+            --ks-pass "pass:$KEYSTORE_PASSWORD" \
+            --key-pass "pass:$KEY_PASSWORD" \
+            --ks-key-alias "$KEY_ALIAS" \
+            --out geidi-debug.apk aligned.apk
+          "$BT/apksigner" verify --print-certs geidi-debug.apk | head -3
+          ls -l geidi-debug.apk
+          sha256sum geidi-debug.apk
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release view game-debug >/dev/null 2>&1 || \
+            gh release create game-debug \
+              --title "Geidi debug APK" \
+              --notes "The real game built in debug, re-signed with the release key so it installs over the release APK."
+          gh release upload game-debug geidi-debug.apk --clobber
