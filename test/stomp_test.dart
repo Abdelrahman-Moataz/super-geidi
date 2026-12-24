@@ -34,7 +34,15 @@ void main() {
     final g = GeidiGame();
     g.onGameResize(Vector2(1280, 720));
     g.startLevel(0);
-    for (var i = 0; i < 60 * 6; i++) {
+    g.demo = false;
+    g.demoRequested = false;
+    // he starts a step behind the bug rather than at the level's opening: the
+    // bug paces away from a walker who starts too far back, so a test that
+    // began at the start line was measuring the bug's speed, not the rule
+    final bugX = g.debugInsectXs()[0];
+    g.hx = bugX - 40;
+    g.update(1 / 60);
+    for (var i = 0; i < 60 * 4; i++) {
       g.analog = 1.0;
       g.jumpHeld = false;
       g.update(1 / 60);
