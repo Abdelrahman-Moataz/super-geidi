@@ -3116,6 +3116,10 @@ class CharSpec {
   // changes, so the shop card, the idle pose and the swing all show the same
   // weapon and it never lies about what the strike does.
   final int weapon;
+  // 10, 11 and 12 are the thrown props: the melon, the water pot and the
+  // bucket. Those three characters throw what they carry instead of swinging
+  // it, and everyone else swings.
+  bool get thrower => weapon >= 10;
   final int beard; // 0 none, 1 moustache, 2 full beard
   final bool longDress;
   final bool child; // rounder cheeks, bigger eyes, short body
@@ -3167,7 +3171,7 @@ const List<CharSpec> cast = [
       ab: 'متوازن', weapon: 0),
   CharSpec('حمدي الشاطر', 'بيجري أسرع من جعيدي', 15, Color(0xFF9CC3E8),
       Color(0xFF2C6FD1), Color(0xFFD99E6B), 1.18, 1.0, 3,
-      hScale: 1.06, wScale: 0.88, head: 5, carry: 7, beard: 0, weapon: 1,
+      hScale: 1.06, wScale: 0.88, head: 5, carry: 7, beard: 0, weapon: 12,
       outfit: 1, feet: 1, hair: Color(0xFF241812), ab: 'سرعة'),
   CharSpec('عم صابر', 'قلبه زيادة، وبيطلع من الترعة على طول', 40, Color(0xFFD9CFB4),
       Color(0xFF3C7A46), Color(0xFFC98B57), 0.9, 1.0, 4,
@@ -3177,7 +3181,7 @@ const List<CharSpec> cast = [
   CharSpec('ست أمينة', 'شوطتها أطول، بتوصل أبعد', 80, Color(0xFFF6E7D8),
       Color(0xFFB3508C), Color(0xFFD99E6B), 1.0, 1.4, 3,
       wScale: 0.96, head: 2, carry: 2, beard: 0, woman: true, ab: 'مدى',
-      weapon: 2),
+      weapon: 11),
   CharSpec('نور', 'بتشد القش من بعيد، بس قلبها ضعيف', 130, Color(0xFFF8DDE8),
       Color(0xFFC64B7D), Color(0xFFE0AC7C), 1.26, 0.95, 2,
       hScale: 0.66, wScale: 0.86, head: 3, carry: 5, beard: 0, child: true,
@@ -3194,7 +3198,7 @@ const List<CharSpec> cast = [
   CharSpec('حسن البطيخ', 'بيكسر الصناديق بجسمه من غير شطبة', 340,
       Color(0xFFDCEBD6), Color(0xFF2F6B34), Color(0xFFB87F4F), 0.82, 1.0, 5,
       hScale: 0.97, wScale: 1.28, head: 6, carry: 4, beard: 1, ab: 'صندوق',
-      weapon: 3, crateTouch: true),
+      weapon: 10, crateTouch: true),
   CharSpec('توحه', 'أسرع واحد وبينط عالي، وقلبه صغير', 430, Color(0xFFF3E2C4),
       Color(0xFFD0762B), Color(0xFFE0AC7C), 1.3, 0.9, 2,
       hScale: 0.72, wScale: 0.9, head: 3, carry: 5, beard: 0, child: true,
@@ -3865,6 +3869,13 @@ class GeidiGame extends FlameGame {
   double lastTapAt = -10; // game clock of the previous tap
   bool jumpTap = false;
   bool strikeTap = false;
+  // the thrown prop: the melon, the pot and the bucket leave the hand in an
+  // arc, kill the first bug they touch, and come back to the hand on their own
+  // after about three seconds. While it is out he cannot throw again, which is
+  // the whole cost of the throw.
+  double propOut = 0; // seconds left in the throw, 0 means it is in his hand
+  double propX = 0, propY = 0, propVx = 0, propVy = 0;
+  bool propBack = false;
 
   // how long a thumb rests before it counts as a walk, and how far it has to
   // slide to count at once
@@ -3965,6 +3976,56 @@ class GeidiGame extends FlameGame {
   void _requestStrike() {
     if (dead) return;
     strikeTap = true;
+  }
+
+  /// The prop leaves his hand in an arc, and comes back to it on its own. Same
+  /// double tap as the swing, same reach: it is a rhythm, not a second control.
+  void _throwProp() {
+    if (propOut > 0) return; // it is still out there: nothing happens
+    propOut = 3.0;
+    propBack = false;
+    propX = hx + (facingRight ? 26 : -26);
+    propY = hy - 46;
+    propVx = (facingRight ? 1 : -1) * 520.0;
+    propVy = -110.0;
+    swingCd = 0.5;
+    _play('hoe', 0.7);
+    _say('voice_attack');
+  }
+
+  void _updateProp(double dt) {
+    if (propOut <= 0) return;
+    propOut -= dt;
+    if (!propBack) {
+      propX += propVx * dt;
+      propY += propVy * dt;
+      propVy += 1200 * dt;
+      for (var i = 0; i < level.insects.length; i++) {
+        if (killed.contains(i)) continue;
+        final b = level.insects[i];
+        final bx = b.dx + (insOff[i] ?? 0.0);
+        final by = b.dy - (insLift[i] ?? 0.0);
+        if ((Offset(propX, propY) - Offset(bx, by)).distance < 36) {
+          killed.add(i);
+          _sparkle(Offset(propX, propY));
+          _play('stomp');
+          propBack = true; // the moment it hits, it turns for home
+          break;
+        }
+      }
+      if (propY > hy + 4 || propOut < 1.9) propBack = true;
+    }
+    if (propBack) {
+      final tx = hx + (facingRight ? 18 : -18);
+      final ty = hy - 46;
+      final k = math.min(1.0, dt * 7.0);
+      propX += (tx - propX) * k;
+      propY += (ty - propY) * k;
+      if ((Offset(propX, propY) - Offset(tx, ty)).distance < 12 || propOut <= 0) {
+        propOut = 0;
+        propBack = false;
+      }
+    }
   }
 
   void onPointer(Map<int, Offset> points, bool isDown) {
@@ -4558,7 +4619,9 @@ class GeidiGame extends FlameGame {
     }
     if (strikeTap) {
       strikeTap = false;
-      if (swingCd <= 0) {
+      if (swingCd <= 0 && me.thrower) {
+        _throwProp();
+      } else if (swingCd <= 0) {
         if (flower) {
           shots.add(_Shot(hx + (facingRight ? 26 : -26), hy - 42,
               facingRight ? 640.0 : -640.0));
@@ -4590,7 +4653,9 @@ class GeidiGame extends FlameGame {
       _play('jump');
       _say('voice_jump');
     }
-    if (attackHeld && !prevAttack && swingCd <= 0) {
+    if (attackHeld && !prevAttack && swingCd <= 0 && me.thrower) {
+      _throwProp();
+    } else if (attackHeld && !prevAttack && swingCd <= 0) {
       if (flower) {
         // the flower throws instead of swinging
         shots.add(_Shot(hx + (facingRight ? 26 : -26), hy - 42,
@@ -4871,6 +4936,8 @@ class GeidiGame extends FlameGame {
       }
     }
     shells.removeWhere((sh) => sh.dead);
+
+    _updateProp(dt);
 
     // thrown fireballs
     for (final sh in shots) {
@@ -5955,6 +6022,21 @@ class GeidiGame extends FlameGame {
       c.drawLine(const Offset(-2, -17), const Offset(-2, 10),
           Paint()
             ..color = const Color(0xFF454418)
+            ..strokeWidth = 2);
+      c.restore();
+    }
+
+    // the thrown prop, spinning as it goes and coming back
+    if (propOut > 0) {
+      c.save();
+      c.translate(propX, propY);
+      c.rotate(t * 13 * (facingRight ? 1 : -1));
+      _drawWeapon(
+          c,
+          me.weapon,
+          Paint()
+            ..color = const Color(0xFF2A1A10)
+            ..style = PaintingStyle.stroke
             ..strokeWidth = 2);
       c.restore();
     }
@@ -8693,6 +8775,7 @@ class GeidiGame extends FlameGame {
   }
 
   void _drawHeroBase(Canvas c) => drawHeroStyle(c,
+        emptyHand: me.thrower && propOut > 0,
         me: me,
         at: Offset(hx, hy),
         t: t,
@@ -10223,6 +10306,7 @@ void drawHeroStyle(
   double swing = -1,
   double scale = 1,
   int style = 0,
+  bool emptyHand = false,
 }) {
   if (style <= 2) {
     drawHeroReal(c,
@@ -10251,7 +10335,7 @@ void drawHeroStyle(
   }
   switch (style) {
     case 3:
-      _chibi(c, me, t, moving, phase, bob, swing, onGround);
+      _chibi(c, me, t, moving, phase, bob, swing, onGround, emptyHand: emptyHand);
       break;
     case 4:
       _folk(c, me, t, moving, phase, bob);
@@ -10272,7 +10356,8 @@ void drawHeroStyle(
 // (headwear, face, prop) lives above the shoulders and in the hands, because
 // at level size the body carries almost nothing.
 void _chibi(Canvas c, CharSpec me, double t, bool moving, double phase, double bob,
-    double swing, bool onGround) {
+    double swing, bool onGround,
+    {bool emptyHand = false}) {
   final bh = me.hScale; // body height
   final bw = me.wScale; // body width
   final inkCol = const Color(0xFF2A1A10);
@@ -10687,9 +10772,11 @@ void _chibi(Canvas c, CharSpec me, double t, bool moving, double phase, double b
   // every character holds his own weapon, in the same hand, at the same angle:
   // it is what he is seen with in the card, standing, and swinging
   c.save();
-  c.translate(fh.dx + 2, fh.dy - 2);
-  c.rotate(_propAngle(0.44, moving, phase, t, swing));
-  _drawWeapon(c, me.weapon, line);
+  if (!emptyHand) {
+    c.translate(fh.dx + 2, fh.dy - 2);
+    c.rotate(_propAngle(0.44, moving, phase, t, swing));
+    _drawWeapon(c, me.weapon, line);
+  }
   c.restore();
   // a bare stick or a hoe in the prop list is the weapon he already holds, so
   // it is not drawn twice; a jar, a melon or a cage still rides along
@@ -10821,6 +10908,65 @@ void _drawWeapon(Canvas c, int kind, Paint edge) {
               Rect.fromCenter(center: const Offset(0, -14), width: 26, height: 20),
               const Radius.circular(2)),
           wood);
+      break;
+    case 10: // the melon, green with dark stripes
+      c.drawCircle(const Offset(0, -12), 13, edge);
+      c.drawCircle(const Offset(0, -12), 11, Paint()..color = const Color(0xFF3E7B3A));
+      for (final o in [-6.0, 0.0, 6.0]) {
+        c.drawPath(
+            Path()
+              ..moveTo(o - 2.5, -22)
+              ..quadraticBezierTo(o * 1.7, -12, o - 2.5, -2),
+            Paint()
+              ..color = const Color(0xFF2A5F2E)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 2.6);
+      }
+      break;
+    case 11: // the water pot: a round jar with a neck
+      c.drawPath(
+          Path()
+            ..moveTo(-11, -4)
+            ..quadraticBezierTo(-14, -18, 0, -20)
+            ..quadraticBezierTo(14, -18, 11, -4)
+            ..quadraticBezierTo(0, 4, -11, -4)
+            ..close(),
+          edge);
+      c.drawPath(
+          Path()
+            ..moveTo(-10, -5)
+            ..quadraticBezierTo(-13, -17, 0, -19)
+            ..quadraticBezierTo(13, -17, 10, -5)
+            ..quadraticBezierTo(0, 2, -10, -5)
+            ..close(),
+          Paint()..color = const Color(0xFFC97A4A));
+      c.drawRect(Rect.fromLTRB(-5, -24, 5, -19), edge);
+      break;
+    case 12: // the bucket: a pail with a handle
+      c.drawPath(
+          Path()
+            ..moveTo(-10, -18)
+            ..lineTo(10, -18)
+            ..lineTo(7.5, 2)
+            ..lineTo(-7.5, 2)
+            ..close(),
+          edge);
+      c.drawPath(
+          Path()
+            ..moveTo(-8.4, -16.6)
+            ..lineTo(8.4, -16.6)
+            ..lineTo(6.3, 0.6)
+            ..lineTo(-6.3, 0.6)
+            ..close(),
+          Paint()..color = const Color(0xFF9AA0AC));
+      c.drawPath(
+          Path()
+            ..moveTo(-10, -18)
+            ..quadraticBezierTo(0, -30, 10, -18),
+          Paint()
+            ..color = edge.color
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 3);
       break;
     default: // the staff: longer than the stick, with a crook at the top
       shaft(2.2, -30, 20);

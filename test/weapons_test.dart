@@ -12,7 +12,7 @@ void main() {
       final me = cast[i];
       // ignore: avoid_print
       print('${me.name}: weapon=${me.weapon} carry=${me.carry}');
-      expect(me.weapon, inInclusiveRange(0, 9), reason: '${me.name} has none');
+      expect(me.weapon, inInclusiveRange(0, 12), reason: '${me.name} has none');
     }
     // and they are not all the same one: the shop has to read as a choice
     // ten characters, ten weapons: no two read the same in the shop
