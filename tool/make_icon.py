@@ -180,8 +180,11 @@ def main():
     # android: the adaptive descriptors
     anydpi = 'android/app/src/main/res/mipmap-anydpi-v26'
     os.makedirs(anydpi, exist_ok=True)
+    # both descriptors point at the one set of layers: a round launcher mask
+    # crops the same foreground and background, so it does not need its own
+    # copies, and naming ones that were never written broke the resource linker
     for fname, name in (('ic_launcher.xml', 'ic_launcher'),
-                        ('ic_launcher_round.xml', 'ic_launcher_round')):
+                        ('ic_launcher_round.xml', 'ic_launcher')):
         with open(os.path.join(anydpi, fname), 'w') as f:
             f.write(f'''<?xml version="1.0" encoding="utf-8"?>
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
