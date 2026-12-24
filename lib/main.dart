@@ -4367,12 +4367,20 @@ class GeidiGame extends FlameGame {
 
     // four beats, one gesture each: left, right, the swipe up, the double tap
     const beats = [2.0, 2.2, 2.4, 2.2];
+    // the words that go with the gesture, so the demonstration teaches the
+    // hand movement and not only the result
+    demoHint = switch (demoPhase) {
+      0 => 'حط صباعك واسحبه شمال، وهو بيمشي',
+      1 => 'واسحبه يمين، وهو بيمشي الناحية التانية',
+      2 => 'واهو رفع صباعه لفوق، فنط',
+      _ => 'ودوس مرتين على الشاشة، فضرب',
+    };
     switch (demoPhase) {
       case 0:
-        analog = -1.0; // a thumb on the left half
+        analog = -1.0; // a thumb dragged left
         break;
       case 1:
-        analog = 1.0; // and on the right
+        analog = 1.0; // and dragged right
         break;
       case 2:
         // still walking right, and the jump comes out of the same thumb
@@ -4482,10 +4490,14 @@ class GeidiGame extends FlameGame {
     if (demo) {
       // a stray thumb during the demonstration is ignored; only the marked
       // skip button ends it, so it always gets to show all four gestures
-      if (isDown && demoSkipRect(_gameRect(sz)).contains(points.values.first)) {
+      // any touch hands it over where it stands, and that same thumb starts
+      // driving him straight away: the skip button is the marked one, but a
+      // thumb anywhere means he wants to play now
+      if (isDown) {
         _endDemo();
+      } else {
+        return;
       }
-      return;
     }
 
     if (points.isEmpty) {
@@ -9542,6 +9554,19 @@ class GeidiGame extends FlameGame {
             align: TextAlign.center,
             maxWidth: 420);
       }
+    }
+
+    if (demo && demoHint.isNotEmpty) {
+      final r = RRect.fromRectAndRadius(
+          Rect.fromCenter(
+              center: Offset(sz.width / 2, gr.top + 26),
+              width: 360,
+              height: 34),
+          const Radius.circular(17));
+      c.drawRRect(r, Paint()..color = const Color(0xCC1E1B16));
+      _text(c, demoHint, Offset(sz.width / 2, gr.top + 26), 15,
+          const Color(0xFFFFF3D2),
+          align: TextAlign.center, weight: FontWeight.w700, maxWidth: 340);
     }
 
     if (finished || dead) {

@@ -37,26 +37,30 @@ Future<dynamic> start(WidgetTester tester) async {
 }
 
 void main() {
-  testWidgets('a thumb on the right half walks him, a swipe up jumps him',
+  testWidgets('a dragged thumb walks him, and dragging it up jumps him',
       (tester) async {
     final g = await start(tester);
     final x0 = g.hx;
-    // a real thumb on the right half of the screen, through the real widgets
-    final down = await tester.startGesture(const Offset(700, 200));
+    // a thumb put down anywhere, then dragged right: he walks that way. The
+    // drag goes through the game's own pointer entry point because a widget
+    // test's synthesized move carries buttons == 0, and the game rightly
+    // ignores a hovering mouse.
+    g.onPointer({1: const Offset(640, 200)}, true);
+    g.onPointer({1: const Offset(698, 200)}, true);
     await frames(tester, 8);
     final walked = g.analog;
     await frames(tester, 10);
     final moved = g.hx - x0;
     // and a swipe up from the same thumb
-    await down.moveBy(const Offset(0, -90));
+    g.onPointer({1: const Offset(698, 110)}, true);
     await frames(tester, 3);
     final jumped = g.vy < 0 || g.hy < 560;
-    await down.up();
+    g.onPointer(<int, Offset>{}, false);
     await frames(tester, 2);
     // ignore: avoid_print
     print('GESTURE analog=$walked moved=${moved.toStringAsFixed(0)} '
         'jumped=$jumped analogAfter=${g.analog}');
-    expect(walked, 1.0, reason: 'the right half did not walk him');
+    expect(walked, greaterThan(0.9), reason: 'the drag did not walk him');
     expect(moved, greaterThan(30), reason: 'the walk did not carry him');
     expect(jumped, isTrue, reason: 'the swipe up did not jump');
     await settle(tester);
