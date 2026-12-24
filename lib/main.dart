@@ -3181,16 +3181,16 @@ const List<CharSpec> cast = [
   CharSpec('نور', 'بتشد القش من بعيد، بس قلبها ضعيف', 130, Color(0xFFF8DDE8),
       Color(0xFFC64B7D), Color(0xFFE0AC7C), 1.26, 0.95, 2,
       hScale: 0.66, wScale: 0.86, head: 3, carry: 5, beard: 0, child: true,
-      weapon: 1, longDress: false, hair: Color(0xFF3A2418), ab: 'مغناطيس',
+      weapon: 5, longDress: false, hair: Color(0xFF3A2418), ab: 'مغناطيس',
       magnetMul: 2.1),
   CharSpec('رجب الطويل', 'طول إيده، بيوصل من بعيد خالص', 190, Color(0xFFE7E1CF),
       Color(0xFF2F5F8F), Color(0xFFB87F4F), 0.95, 1.5, 3,
-      hScale: 1.18, wScale: 0.78, head: 6, carry: 8, beard: 1, weapon: 4,
-      outfit: 3, feet: 0, hair: Color(0xFF3A2418), ab: 'مدى'),
+      hScale: 1.18, wScale: 0.78, head: 6, carry: 8, beard: 1,
+      outfit: 3, feet: 0, hair: Color(0xFF3A2418), weapon: 7, ab: 'مدى'),
   CharSpec('الست فاطمة', 'السلسلة بتفضل شغالة معاها أطول', 260,
       Color(0xFFEFE3D0), Color(0xFF9B4A2F), Color(0xFFD99E6B), 0.86, 1.1, 4,
-      hScale: 1.06, head: 2, carry: 3, beard: 0, woman: true, ab: 'سلسلة',
-      weapon: 2, streakMul: 2.0),
+      hScale: 1.06, head: 2, carry: 3, beard: 0, woman: true, weapon: 9,
+      ab: 'سلسلة', streakMul: 2.0),
   CharSpec('حسن البطيخ', 'بيكسر الصناديق بجسمه من غير شطبة', 340,
       Color(0xFFDCEBD6), Color(0xFF2F6B34), Color(0xFFB87F4F), 0.82, 1.0, 5,
       hScale: 0.97, wScale: 1.28, head: 6, carry: 4, beard: 1, ab: 'صندوق',
@@ -3198,12 +3198,12 @@ const List<CharSpec> cast = [
   CharSpec('توحه', 'أسرع واحد وبينط عالي، وقلبه صغير', 430, Color(0xFFF3E2C4),
       Color(0xFFD0762B), Color(0xFFE0AC7C), 1.3, 0.9, 2,
       hScale: 0.72, wScale: 0.9, head: 3, carry: 5, beard: 0, child: true,
-      weapon: 1, longDress: false, hair: Color(0xFF2A1B12), ab: 'قفزة',
+      weapon: 6, longDress: false, hair: Color(0xFF2A1B12), ab: 'قفزة',
       jumpMul: 1.16),
   CharSpec('العمدة', 'بيبدأ المرحلة بقوة، وبيمشي بشويش', 540, Color(0xFFEFE6D2),
       Color(0xFF5B3A7E), Color(0xFFC98B57), 0.85, 1.2, 5,
       hScale: 1.04, wScale: 1.2, head: 4, carry: 6, beard: 2, old: true,
-      weapon: 4, hair: Color(0xFFB9B0A2), ab: 'بداية قوية', startPower: 1),
+      weapon: 8, hair: Color(0xFFB9B0A2), ab: 'بداية قوية', startPower: 1),
 ];
 
 // A beetle's shell, left behind when he stomps one. Standing still it can be
@@ -10762,6 +10762,65 @@ void _drawWeapon(Canvas c, int kind, Paint edge) {
       shaft(2.6, 4, 15);
       c.drawRect(Rect.fromCenter(center: const Offset(0, -14), width: 30, height: 22), edge);
       c.drawRect(Rect.fromCenter(center: const Offset(0, -14), width: 26, height: 18), wood);
+      break;
+    case 5: // the cudgel: a knob at each end, shorter and heavier
+      shaft(2.8, -18, 16);
+      c.drawCircle(const Offset(0, -18), 7.5, edge);
+      c.drawCircle(const Offset(0, -18), 5.5, wood);
+      c.drawCircle(const Offset(0, 16), 6.5, edge);
+      c.drawCircle(const Offset(0, 16), 4.5, wood);
+      break;
+    case 6: // the club: thick, with two dark bands round the shaft
+      shaft(3.2, -20, 18);
+      for (final y in [-8.0, 4.0]) {
+        c.drawRect(Rect.fromLTRB(-5.2, y, 5.2, y + 4.4), edge);
+        c.drawRect(Rect.fromLTRB(-4.0, y + 1, 4.0, y + 3.4),
+            Paint()..color = const Color(0xFF6B4526));
+      }
+      c.drawCircle(const Offset(0, -20), 7.0, edge);
+      c.drawCircle(const Offset(0, -20), 5.0, wood);
+      break;
+    case 7: // the staff with a ball finial and a collar under it
+      shaft(2.0, -28, 22);
+      c.drawCircle(const Offset(0, -30), 6.5, edge);
+      c.drawCircle(const Offset(0, -30), 4.5, wood);
+      c.drawRect(Rect.fromLTRB(-4.4, -24, 4.4, -20), edge);
+      break;
+    case 8: // the forked staff: two prongs at the top
+      shaft(2.2, -24, 22);
+      for (final d in [-1.0, 1.0]) {
+        c.drawPath(
+            Path()
+              ..moveTo(0, -24)
+              ..quadraticBezierTo(d * 5, -32, d * 8, -40),
+            Paint()
+              ..color = edge.color
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 6.4
+              ..strokeCap = StrokeCap.round);
+        c.drawPath(
+            Path()
+              ..moveTo(0, -24)
+              ..quadraticBezierTo(d * 5, -32, d * 8, -40),
+            Paint()
+              ..color = wood.color
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 3.6
+              ..strokeCap = StrokeCap.round);
+      }
+      break;
+    case 9: // the peel: a wide flat blade with a straight top on a short handle
+      shaft(2.2, 2, 16);
+      c.drawRRect(
+          RRect.fromRectAndRadius(
+              Rect.fromCenter(center: const Offset(0, -14), width: 30, height: 24),
+              const Radius.circular(3)),
+          edge);
+      c.drawRRect(
+          RRect.fromRectAndRadius(
+              Rect.fromCenter(center: const Offset(0, -14), width: 26, height: 20),
+              const Radius.circular(2)),
+          wood);
       break;
     default: // the staff: longer than the stick, with a crook at the top
       shaft(2.2, -30, 20);
