@@ -1356,114 +1356,133 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
         ),
       );
 
+  /// What he holds, in one word, so the card says what the character does
+  /// rather than only what he looks like. The three throwers say what they
+  /// throw, because that is their whole mechanic.
+  static String weaponName(int kind) {
+    switch (kind) {
+      case 0:
+        return 'فأس';
+      case 1:
+        return 'نبوت';
+      case 2:
+        return 'شطبة';
+      case 3:
+        return 'مطرقة';
+      case 4:
+        return 'عصاية';
+      case 5:
+        return 'هراوة';
+      case 6:
+        return 'دبوس';
+      case 7:
+        return 'عصاية بكرة';
+      case 8:
+        return 'عصاية شوكة';
+      case 9:
+        return 'شطبة عريضة';
+      case 10:
+        return 'بيرمي البطيخة';
+      case 11:
+        return 'بيرمي القلة';
+      default:
+        return 'بيرمي السطل';
+    }
+  }
+
+  // The card is the character first: he is the biggest thing on it, the name
+  // sits right under him, and the price and what he holds read as one quiet
+  // line underneath. The old card put a badge on top of the art and squeezed
+  // him into a 106 px box beside three lines of text.
   Widget _shopCard(int i) {
     final spec = cast[i];
     final selected = game.charIndex == i;
     final owned = game.owns(i);
     final afford = game.straw >= spec.price;
     final buyable = !owned && afford;
-    final badge = selected
+    final priceText = selected
         ? 'مختار'
         : owned
             ? 'معاك'
             : '${spec.price} قش';
-    final badgeColor = selected
-        ? const Color(0xFF2F6B34)
-        : owned
-            ? const Color(0xFF243021)
-            : afford
-                ? const Color(0xFF4A3A1C)
-                : const Color(0xFF26221B);
-    final badgeInk = selected
-        ? Colors.white
+    final priceInk = selected
+        ? const Color(0xFF9FE39A)
         : owned
             ? const Color(0xFF9FC49A)
             : afford
                 ? const Color(0xFFFFE7A8)
                 : const Color(0xFF6E6553);
-    final body = Container(
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      decoration: BoxDecoration(
-        color: selected ? const Color(0xFF1C2A1A) : const Color(0xFF1A1712),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-            color: selected
-                ? const Color(0xFF3E6B3A)
-                : buyable
-                    ? const Color(0xFF6A5326)
-                    : const Color(0xFF332C22)),
-      ),
-      child: Stack(
-        children: [
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-          SizedBox(
-            width: 106,
-            height: 126,
-            child: CustomPaint(painter: CharThumb(spec: spec)),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(spec.name,
-                    style: TextStyle(
-                        fontFamily: 'Cairo',
-                        fontSize: 21,
-                        color: owned ? const Color(0xFFFFF3D2) : const Color(0xFFE8DFC9),
-                        fontWeight: FontWeight.w700)),
-                const SizedBox(height: 2),
-                Text(spec.trait,
-                    style: const TextStyle(
-                        fontFamily: 'Cairo', fontSize: 14, color: Color(0xFF8A7F6B))),
-                const SizedBox(height: 4),
-                // the ability in his words, on the card, next to the price
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
-                  decoration: BoxDecoration(
-                      color: const Color(0xFF2A2318),
-                      borderRadius: BorderRadius.circular(7)),
-                  child: Text(spec.ab,
-                      style: const TextStyle(
-                          fontFamily: 'Cairo',
-                          fontSize: 12,
-                          height: 1.6,
-                          color: Color(0xFFFFE7A8),
-                          fontWeight: FontWeight.w700)),
-                ),
-              ],
-            ),
-          ),
-            ],
-          ),
-          Positioned(
-            top: 0,
-            left: 0,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-              decoration: BoxDecoration(
-                  color: badgeColor, borderRadius: BorderRadius.circular(12)),
-              child: Text(badge,
-                  style: TextStyle(
-                      fontFamily: 'Cairo',
-                      fontSize: 16,
-                      color: badgeInk,
-                      fontWeight: FontWeight.w700)),
-            ),
-          ),
-        ],
-      ),
-    );
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: () {
         game.buy(i);
         setState(() {});
       },
-      child: body,
+      child: Container(
+        width: double.infinity,
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+        decoration: BoxDecoration(
+          color: selected ? const Color(0xFF1C2A1A) : const Color(0xFF1A1712),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+              color: selected
+                  ? const Color(0xFF5E9A56)
+                  : buyable
+                      ? const Color(0xFF6A5326)
+                      : const Color(0xFF2A241B),
+              width: selected ? 2 : 1),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              height: 168,
+              width: double.infinity,
+              child: CustomPaint(painter: CharThumb(spec: spec, big: true)),
+            ),
+            const SizedBox(height: 6),
+            Text(spec.name,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                    fontFamily: 'Cairo',
+                    fontSize: 20,
+                    color: owned ? const Color(0xFFFFF3D2) : const Color(0xFFE8DFC9),
+                    fontWeight: FontWeight.w700)),
+            const SizedBox(height: 2),
+            Text(spec.trait,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                    fontFamily: 'Cairo', fontSize: 12.5, color: Color(0xFF8A7F6B))),
+            const SizedBox(height: 6),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(priceText,
+                    style: TextStyle(
+                        fontFamily: 'Cairo',
+                        fontSize: 15,
+                        color: priceInk,
+                        fontWeight: FontWeight.w700)),
+                const SizedBox(width: 10),
+                Container(
+                  width: 1,
+                  height: 14,
+                  color: const Color(0xFF3A3226),
+                ),
+                const SizedBox(width: 10),
+                Flexible(
+                  child: Text(weaponName(spec.weapon),
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                          fontFamily: 'Cairo',
+                          fontSize: 13,
+                          color: Color(0xFFC8BC9E))),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
     );
   }
 
@@ -9440,15 +9459,19 @@ class _PowerIcon extends CustomPainter {
 }
 
 class CharThumb extends CustomPainter {
-  CharThumb({required this.spec});
+  CharThumb({required this.spec, this.big = false});
   final CharSpec spec;
+  final bool big;
   @override
   void paint(Canvas c, Size s) {
     // 132 units of height, not 106: the tallest headpiece in the cast (ست
     // فاطمة's dome) reaches above the head, and at 106 it was drawn up into the
     // card's name. Every character is fitted into the same box so the sheet
     // reads as one row of people rather than a row of different sizes.
-    final k = math.min(s.width / 96, s.height / 132);
+    // big is the shop card, where the character is the whole point of the card
+    final k = big
+        ? math.min(s.width / 120, s.height / 150)
+        : math.min(s.width / 96, s.height / 132);
     c.drawOval(
         Rect.fromCenter(
             center: Offset(s.width / 2, s.height - 5),
