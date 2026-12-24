@@ -30,7 +30,12 @@
     screen, and it is up to the app to keep its own content out of the way,
     which is what `SafeArea` is for.
   -->
-  <!-- <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"> -->
+  <!-- Without this line an Android browser lays the page out on a 980 px
+       desktop viewport and scales it down: that is the shrunken home screen
+       with scrollbars and a letterboxed strip. The game is a full-screen
+       phone app, so the viewport is the device, and SafeArea keeps the
+       content clear of the notch and the home indicator. -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 
   <!-- iOS meta tags & icons -->
   <meta name="mobile-web-app-capable" content="yes">
