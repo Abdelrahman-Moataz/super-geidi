@@ -27,18 +27,22 @@ Future<app.GeidiGame> open(WidgetTester tester, {int index = 2}) async {
 }
 
 void main() {
-  testWidgets('feel tutorial', (tester) async {
+  testWidgets('feel demo', (tester) async {
     final g = await open(tester, index: 0);
-    g.showTutorial = true;
-    g.tutorialT = 1.0;
-    g.invuln = 999;
-    g.hx = 700;
-    g.hy = 560;
-    await frames(tester, 10);
+    g.demo = true;
+    g.demoT = 0;
+    // run until the demonstration is showing the swipe up, so the still is a
+    // frame with the finger mid-gesture and its label on screen
+    var shot = false;
+    for (var i = 0; i < 600 && !shot; i++) {
+      await frames(tester, 1);
+      if (g.demoHintKind == 1 && g.demoHintT > 0.9) shot = true;
+    }
     // ignore: avoid_print
-    print('TUTORIAL show=${g.showTutorial} t=${g.tutorialT.toStringAsFixed(2)}');
+    print('DEMOSHOT kind=${g.demoHintKind} hint=${g.demoHint} '
+        'demo=${g.demo} hx=${g.hx.toStringAsFixed(0)}');
     await expectLater(
-        find.byType(MaterialApp), matchesGoldenFile('shots/feel_tutorial.png'));
+        find.byType(MaterialApp), matchesGoldenFile('shots/feel_demo.png'));
   });
 
   testWidgets('feel controls', (tester) async {
@@ -51,7 +55,7 @@ void main() {
     g.invuln = 0;
     await frames(tester, 2);
     // ignore: avoid_print
-    print('CONTROLS tutorial=${g.showTutorial} analog=${g.analog}');
+    print('CONTROLS demo=${g.demo} analog=${g.analog}');
     await expectLater(
         find.byType(MaterialApp), matchesGoldenFile('shots/feel_controls.png'));
   });

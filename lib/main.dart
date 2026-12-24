@@ -43,6 +43,7 @@ class Save {
   static const String _kDone5 = 'sg.done5';
   static const String _kVer = 'sg.ver';
   static const String _kTip = 'sg.tip';
+  static const String _kDemo = 'sg.demo';
 
   /// The shape of the file. Bumped whenever a key changes meaning, so an old
   /// phone can be brought forward instead of quietly misread.
@@ -66,6 +67,7 @@ class Save {
   static int done5Mask = 0; // one bit per finished level in الصحراوي
   static bool musicOn = true; // the sound switch, remembered
   static bool seenTutorial = false; // the gesture card has been shown once
+  static bool seenDemo = false; // the demonstration has played once
   static bool loaded = false;
   static bool _dirty = false; // something changed since the last flush
   static SharedPreferences? _p;
@@ -118,6 +120,7 @@ class Save {
       doneMask = _p!.getInt(_kDone) ?? 0;
       musicOn = _p!.getBool(_kMusic) ?? true;
       seenTutorial = _p!.getBool(_kTip) ?? false;
+      seenDemo = _p!.getBool(_kDemo) ?? false;
       done2Mask = _p!.getInt(_kDone2) ?? 0;
       done3Mask = _p!.getInt(_kDone3) ?? 0;
       done4Mask = _p!.getInt(_kDone4) ?? 0;
@@ -290,6 +293,7 @@ class Save {
       await put(() => p.setInt(_kDone5, Save.done5Mask));
       await put(() => p.setBool(_kMusic, Save.musicOn));
       await put(() => p.setBool(_kTip, Save.seenTutorial));
+      await put(() => p.setBool(_kDemo, Save.seenDemo));
       await put(() => p.setInt(_kVer, saveVersion));
     } catch (_) {
       // a write that failed leaves the values in memory for the next attempt
@@ -631,6 +635,27 @@ class _HomePageState extends State<HomePage> {
                     // On the web the game also lives on a phone: one button
                     // here, pointing at the fixed download, so there is only
                     // ever one page to remember.
+                    SizedBox(height: (short ? 4 : 6) * k),
+                    // the demonstration can be watched again whenever he likes
+                    SizedBox(
+                      height: 26 * k,
+                      child: TextButton(
+                        onPressed: () =>
+                            _open(const GamePage(fromHome: true, startDemo: true)),
+                        style: TextButton.styleFrom(
+                            padding: EdgeInsets.zero,
+                            minimumSize: Size.zero,
+                            foregroundColor: const Color(0xFFFFE7A8)),
+                        child: Text('شوف إزاي تلعب',
+                            style: TextStyle(
+                                fontFamily: _font ? 'Cairo' : null,
+                                fontSize: (short ? 12.0 : 14.0) * k,
+                                fontWeight: FontWeight.w700,
+                                decoration: TextDecoration.underline,
+                                decorationColor: const Color(0x66FFF3D2),
+                                color: const Color(0xCCFFE7A8))),
+                      ),
+                    ),
                     if (kIsWeb && !tight) ...[
                       SizedBox(height: (short ? 4 : 6) * k),
                       SizedBox(
@@ -680,12 +705,14 @@ class GamePage extends StatefulWidget {
   final int startLand;
   final bool startSelect;
   final bool startEnding;
+  final bool startDemo;
   const GamePage(
       {super.key,
       this.fromHome = false,
       this.startShop = false,
       this.startSelect = false,
       this.startEnding = false,
+      this.startDemo = false,
       this.startLevelIndex = 0,
       this.startLand = 0});
   @override
@@ -702,7 +729,8 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
     WidgetsBinding.instance.addObserver(this);
     game = GeidiGame()
       ..levelIndex = widget.startLevelIndex
-      ..land = widget.startLand;
+      ..land = widget.startLand
+      ..demoRequested = widget.startDemo;
     final q = Uri.base.queryParameters;
     _selectOpen = q['sel'] == '1' || widget.startSelect;
     _selectLand = widget.startLand;
@@ -3396,6 +3424,10 @@ class GeidiGame extends FlameGame {
     ownedMask = Save.ownedMask;
     charIndex = Save.charIndex;
     hearts = me.hearts;
+    if (!_autoWalk && levelIndex == 0 && (demoRequested || !Save.seenDemo)) {
+      demoRequested = false;
+      _beginDemo();
+    }
     onReady?.call();
   }
 
@@ -3728,8 +3760,16 @@ class GeidiGame extends FlameGame {
   //   - a swipe up is a jump and nothing else: once it is read, that touch
   //     stops steering, so a jump cannot drag him sideways,
   //   - a double-tap is one swing, never a swing plus a step.
-  bool showTutorial = false;
-  double tutorialT = 0;
+  // the demonstration: the game plays itself for a few seconds, showing each
+  // gesture where a thumb would do it, then hands over where it stopped
+  bool demo = false;
+  bool demoRequested = false; // the شوف إزاي button on the front door
+  double demoT = 0;
+  String demoHint = '';
+  double demoHintT = 0;
+  int demoHintKind = 0; // 0 walk right, 1 swipe up, 2 double tap
+  double demoStrikeCd = 0;
+  double demoJumpCd = 0;
   int? touchId;
   Offset touchStart = Offset.zero;
   Offset touchPos = Offset.zero;
@@ -3748,12 +3788,99 @@ class GeidiGame extends FlameGame {
   static const double _tapLen = 0.28;
   static const double _doubleGap = 0.36;
 
-  void _dismissTutorial() {
-    if (!showTutorial) return;
-    showTutorial = false;
-    Save.seenTutorial = true;
+  void _beginDemo() {
+    demo = true;
+    demoT = 0;
+    demoHint = '';
+    demoHintT = 0;
+    demoHintKind = 0;
+    demoStrikeCd = 2.4;
+    demoJumpCd = 0;
+    analog = 0;
+    Save.seenDemo = true;
     Save.write(straw: straw, owned: ownedMask, charIndex: charIndex);
     Save.flush();
+  }
+
+  // a touch hands him the controls on the spot: the level carries on from
+  // exactly where the demonstration had got to
+  void _endDemo() {
+    if (!demo) return;
+    demo = false;
+    demoHint = '';
+    demoHintT = 0;
+    analog = 0;
+    jumpTap = false;
+    strikeTap = false;
+    lastSafeX = hx;
+    checkpointX = hx;
+    invuln = math.max(invuln, 1.2);
+    Save.seenDemo = true;
+    Save.write(straw: straw, owned: ownedMask, charIndex: charIndex);
+    Save.flush();
+  }
+
+  /// the شوف إزاي button: play the demonstration again, from the top of the
+  /// first level, whenever he asks for it
+  void replayDemo() {
+    startLevel(0);
+    _beginDemo();
+  }
+
+  // ------------------------------------------------------- the demonstration
+  // It plays the level the way a thumb would, and the line it takes is chosen
+  // to teach something: it walks, it jumps a canal, it comes down on a bug, and
+  // it swings. Each action lights the gesture that causes it.
+  void _runDemo(double dt) {
+    demoT += dt;
+    invuln = math.max(invuln, 0.8); // a bug cannot end it
+    if (demoHintT > 0) demoHintT -= dt;
+    if (demoStrikeCd > 0) demoStrikeCd -= dt;
+    if (demoJumpCd > 0) demoJumpCd -= dt;
+
+    // it always walks to the right, unless it is in the middle of a gesture
+    analog = 1.0;
+
+    if (onGround && demoJumpCd <= 0) {
+      // a canal just ahead: the jump that the gesture is for
+      final overCanal = level.water.any((w) =>
+          w[0] - 150 < hx && hx < w[0] + 6 && w[1] > hx);
+      // a bug just ahead, low enough to land on: the stomp
+      var bugAhead = false;
+      for (var i = 0; i < level.insects.length; i++) {
+        if (killed.contains(i)) continue;
+        final bx = level.insects[i].dx + (insOff[i] ?? 0.0);
+        if (bx > hx + 40 && bx < hx + 140 && (insLift[i] ?? 0) < 40) {
+          bugAhead = true;
+        }
+      }
+      if (overCanal || bugAhead) {
+        jumpTap = true;
+        demoJumpCd = 0.7;
+        demoHintKind = 1;
+        demoHint = 'اسحب صباعك لفوق وانط';
+        demoHintT = 1.3;
+      }
+    }
+    // the swing, once he has been walking for a moment
+    if (demoStrikeCd <= 0 && demoT > 2.6 && onGround) {
+      strikeTap = true;
+      demoStrikeCd = 2.6;
+      demoHintKind = 2;
+      demoHint = 'دوس مرتين واضرب بالشبوت';
+      demoHintT = 1.3;
+    }
+    if (demoHintT <= 0 && demoHintKind != 0) {
+      demoHintKind = 0;
+      demoHint = 'المس نص الشاشة اليمين وامشي';
+      demoHintT = 0.9;
+    }
+    if (demoHint.isEmpty) {
+      demoHint = 'المس نص الشاشة اليمين وامشي';
+      demoHintT = 0.9;
+    }
+    // long enough to show everything, short enough not to bore him
+    if (demoT > 7.0) _endDemo();
   }
 
   void _requestJump() {
@@ -3771,7 +3898,10 @@ class GeidiGame extends FlameGame {
     analog = 0;
     final sz = size.toSize();
 
-    if (showTutorial) _dismissTutorial();
+    if (demo) {
+      if (isDown) _endDemo();
+      return;
+    }
 
     if (points.isEmpty) {
       // the last thumb came up: decide what that touch was
@@ -4252,12 +4382,7 @@ class GeidiGame extends FlameGame {
     }
     if (invuln > 0) invuln -= dt;
     if (touchId != null) touchHeld += dt;
-    _applyTouch(size.toSize());
-    if (showTutorial) {
-      tutorialT += dt;
-      // it never blocks play: after a few seconds it goes on its own
-      if (tutorialT > 7.0) _dismissTutorial();
-    }
+    if (!demo) _applyTouch(size.toSize());
     if (swingCd > 0) swingCd -= dt;
     if (swing > 0) swing -= dt;
     if (shake > 0) shake -= dt;
@@ -4276,6 +4401,8 @@ class GeidiGame extends FlameGame {
     final bool cane = powerKind == 2 && powerT > 0;
     final bool beans = powerKind == 1 && powerT > 0;
     final bool magnet = powerKind == 3 && powerT > 0;
+    if (demo) _runDemo(dt);
+
     // one pace, and a brisk one: an old Flash game did not ask him to hold a
     // run button, it just moved
     final speed = 330.0 * me.speedMul * (honey ? 1.25 : 1.0);
@@ -5077,6 +5204,7 @@ class GeidiGame extends FlameGame {
   }
 
   void _hurt() {
+    if (demo) return; // the demonstration never costs him a life
     if (invuln > 0 || dead) return;
     if (big) {
       // Mario's rule: the first hit only takes the size off him
@@ -5272,13 +5400,6 @@ class GeidiGame extends FlameGame {
     banner = '';
     bannerT = 0;
     t = 0;
-    // the four gestures, once, on the first level he ever opens
-    if (levelIndex == 0 && !Save.seenTutorial && !_autoWalk) {
-      showTutorial = true;
-      tutorialT = 0;
-    } else {
-      showTutorial = false;
-    }
     abPulse = 0;
     _bgPic?.dispose();
     _bgPic = null;
@@ -5356,7 +5477,7 @@ class GeidiGame extends FlameGame {
     canvas.restore();
 
     _drawHud(canvas, sz, gr);
-    _drawTutorial(canvas, sz, gr);
+    _drawDemo(canvas, sz, gr);
     _drawPowerHud(canvas, sz);
     _drawTip(canvas, sz, gr);
   }
@@ -8499,49 +8620,77 @@ class GeidiGame extends FlameGame {
         swing: swing,
         style: 3);
 
-  // The gesture card: four lines, in Arabic, over the level on the first level
-  // only. It fades in, waits, and goes; a touch anywhere takes it away sooner.
-  void _drawTutorial(Canvas c, Size sz, Rect gr) {
-    if (!showTutorial) return;
-    final a = (tutorialT < 0.25
-            ? tutorialT / 0.25
-            : (tutorialT > 6.2 ? (7.0 - tutorialT) / 0.8 : 1.0))
-        .clamp(0.0, 1.0);
-    if (a <= 0) return;
-    final w = math.min(sz.width * 0.86, 520.0);
-    final lines = <List<String>>[
-      ['المس نص الشاشة الشمال', 'امشي شمال'],
-      ['المس نص الشاشة اليمين', 'امشي يمين'],
-      ['اسحب صباعك لفوق', 'انط'],
-      ['دوس مرتين ورا بعض', 'اضرب بالنبوت'],
-    ];
-    final rowH = math.min(38.0, sz.height * 0.085);
-    final h = rowH * lines.length + 86;
-    final rect = Rect.fromCenter(
-        center: Offset(gr.center.dx, gr.center.dy - 10), width: w, height: h);
-    final rr = RRect.fromRectAndRadius(rect, const Radius.circular(20));
-    c.drawRRect(rr, Paint()..color = Color.fromRGBO(20, 16, 10, 0.96 * a));
-    c.drawRRect(
-        rr,
-        Paint()
-          ..color = Color.fromRGBO(255, 231, 168, 0.85 * a)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.5);
-    _text(c, 'إزاي تلعب', Offset(rect.center.dx, rect.top + 22), 22,
-        Color.fromRGBO(255, 243, 210, a),
-        align: TextAlign.center, weight: FontWeight.w900, maxWidth: w - 24);
-    for (var i = 0; i < lines.length; i++) {
-      final y = rect.top + 56 + i * rowH;
-      _text(c, lines[i][0], Offset(rect.center.dx - w * 0.24, y), 15,
-          Color.fromRGBO(255, 243, 210, a),
-          align: TextAlign.center, maxWidth: w * 0.5);
-      _text(c, lines[i][1], Offset(rect.center.dx + w * 0.24, y), 15,
-          Color.fromRGBO(140, 220, 140, a),
-          align: TextAlign.center, weight: FontWeight.w800, maxWidth: w * 0.42);
+  // The demonstration's finger: where the thumb goes, what it does, and one
+  // short line of Arabic saying what that gesture is. Nothing else on screen:
+  // a wall of text is not a demonstration.
+  void _drawDemo(Canvas c, Size sz, Rect gr) {
+    if (!demo) return;
+    // where a right thumb actually rests: over the field, right of centre
+    final fx = gr.left + gr.width * 0.74;
+    final fy = gr.top + gr.height * 0.66;
+    final t = demoT;
+    final thumb = Paint()..color = const Color(0x55FFFFFF);
+    final ring = Paint()
+      ..color = const Color(0xCCFFE7A8)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 3;
+
+    // the thumb itself, wherever this gesture happens
+    if (demoHintKind == 1) {
+      // a swipe up: the thumb rises and leaves a trail behind it
+      final k = (math.sin(t * 3.0) + 1) / 2;
+      final from = Offset(fx, fy);
+      final to = Offset(fx, fy - gr.height * 0.22);
+      final at = Offset.lerp(from, to, k)!;
+      c.drawLine(from, at, Paint()
+        ..color = const Color(0x66FFE7A8)
+        ..strokeWidth = 5
+        ..strokeCap = StrokeCap.round);
+      final head = Path()
+        ..moveTo(at.dx, at.dy - 16)
+        ..lineTo(at.dx + 12, at.dy + 4)
+        ..lineTo(at.dx - 12, at.dy + 4)
+        ..close();
+      c.drawPath(head, Paint()..color = const Color(0xCCFFE7A8));
+      c.drawCircle(at, 26, thumb);
+      c.drawCircle(at, 26, ring);
+    } else if (demoHintKind == 2) {
+      // a double tap: two rings, one after the other
+      for (final d in [0.0, 0.16]) {
+        final k = ((t * 1.6 + d) % 1.0);
+        c.drawCircle(Offset(fx, fy), 24 + 26 * k,
+            Paint()
+              ..color = Color.fromRGBO(255, 231, 168, (1 - k) * 0.75)
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 3);
+      }
+      c.drawCircle(Offset(fx, fy), 24, thumb);
+      c.drawCircle(Offset(fx, fy), 24, ring);
+    } else {
+      // a touch on the right half, breathing so it reads as a press
+      final k = (math.sin(t * 2.6) + 1) / 2;
+      c.drawCircle(Offset(fx, fy), 30 + 8 * k, thumb);
+      c.drawCircle(Offset(fx, fy), 30 + 8 * k, ring);
     }
-    _text(c, 'دوس في أي مكان وتبدأ', Offset(rect.center.dx, rect.bottom - 20), 13,
-        Color.fromRGBO(255, 243, 210, 0.8 * a),
-        align: TextAlign.center, maxWidth: w - 20);
+
+    if (demoHint.isNotEmpty) {
+      final w = math.min(sz.width * 0.52, 380.0);
+      // the line sits just above the finger, so the words and the gesture are
+      // read together
+      final rect = Rect.fromCenter(
+          center: Offset(fx, fy - gr.height * 0.30),
+          width: w,
+          height: 42);
+      c.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(14)),
+          Paint()..color = const Color(0xD914100A));
+      _text(c, demoHint, rect.center, 17, const Color(0xFFFFF3D2),
+          align: TextAlign.center, weight: FontWeight.w800, maxWidth: w - 18);
+    }
+
+    // one line at the very top: this is a demonstration, and a touch takes over
+    _text(c, 'دي تجربة بتلعب لوحدها — دوس في أي مكان تلعب انت',
+        Offset(gr.center.dx, gr.top + 8), 13, const Color(0xCCFFF3D2),
+        align: TextAlign.center, maxWidth: gr.width - 40);
   }
 
   void _drawHud(Canvas c, Size sz, Rect gr) {

@@ -161,23 +161,58 @@ void main() {
     expect((g.hy - y0).abs(), lessThan(1.0), reason: 'it made him jump');
   });
 
-  test('the gesture card shows once, on the first level, and a touch ends it',
-      () {
-    Save.seenTutorial = false; // another test in this file may have used it
+  test('the demonstration plays itself once, teaches, and hands over', () {
+    Save.seenDemo = false; // another test in this file may have used it
     final g = GeidiGame();
     g.onGameResize(Vector2(1280, 720));
     g.startLevel(0);
+    g.demoRequested = true;
+    g.demo = true; // what onLoad does on the first entry
+    final x0 = g.hx;
+    var jumped = false;
+    var struck = false;
+    var sawHint = false;
+    for (var i = 0; i < 480; i++) {
+      g.update(1 / 60);
+      if (g.vy < -300) jumped = true;
+      if (g.swing > 0) struck = true;
+      if (g.demoHint.isNotEmpty) sawHint = true;
+      // nothing may kill him while it plays
+      expect(g.lives, 3, reason: 'the demonstration cost him a life');
+    }
     // ignore: avoid_print
-    print('CARD first=${g.showTutorial}');
-    expect(g.showTutorial, isTrue, reason: 'the first level shows no card');
-    g.onPointer({1: const Offset(600, 300)}, true);
-    // ignore: avoid_print
-    print('CARD afterTouch=${g.showTutorial}');
-    expect(g.showTutorial, isFalse, reason: 'a touch did not take it away');
+    print('DEMO moved=${(g.hx - x0).toStringAsFixed(0)} jumped=$jumped '
+        'struck=$struck hint=$sawHint demo=${g.demo} lives=${g.lives}');
+    expect(jumped, isTrue, reason: 'it never showed the jump');
+    expect(struck, isTrue, reason: 'it never showed the swing');
+    expect(sawHint, isTrue, reason: 'it never showed a gesture label');
+    expect(g.hx - x0, greaterThan(200), reason: 'it barely moved');
+    expect(g.demo, isFalse, reason: 'it never handed over');
+  });
+
+  test('a touch hands over on the spot, and شوف إزاي plays it again', () {
+    Save.seenDemo = false;
+    final g = GeidiGame();
+    g.onGameResize(Vector2(1280, 720));
     g.startLevel(0);
+    g.demo = true;
+    for (var i = 0; i < 60; i++) {
+      g.update(1 / 60);
+    }
+    final stoppedAt = g.hx;
+    g.onPointer({1: const Offset(900, 300)}, true);
     // ignore: avoid_print
-    print('CARD again=${g.showTutorial}');
-    expect(g.showTutorial, isFalse, reason: 'it came back on the next level');
+    print('HANDOVER demo=${g.demo} hx=${g.hx.toStringAsFixed(0)} '
+        'stoppedAt=${stoppedAt.toStringAsFixed(0)}');
+    expect(g.demo, isFalse, reason: 'a touch did not end it');
+    expect((g.hx - stoppedAt).abs(), lessThan(2.0),
+        reason: 'it moved him somewhere else on handover');
+    // and the replay starts it again from the top of the first level
+    g.replayDemo();
+    // ignore: avoid_print
+    print('REPLAY demo=${g.demo} hx=${g.hx.toStringAsFixed(0)}');
+    expect(g.demo, isTrue, reason: 'شوف إزاي did not replay it');
+    expect(g.hx, lessThan(200));
   });
 
   test('playing a stretch of the level with gestures only', () {
