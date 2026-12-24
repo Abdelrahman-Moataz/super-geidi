@@ -24,8 +24,7 @@ void main() {
     final g = st.game as app.GeidiGame;
     g.demo = false;
     g.demoRequested = false;
-    final bugs = g.debugInsectXs();
-    final bugX = bugs.length > 1 ? bugs[1] : bugs[0];
+    final bugX = g.debugInsectXs()[0];
     g.hx = bugX + 150;
     // face right: a thumb on the right half is what does it in play, and the
     // field is set here so the capture does not depend on a touch that the
@@ -33,6 +32,14 @@ void main() {
     g.facingRight = false;
     await tester.pump(const Duration(milliseconds: 16));
 
+    // let the spawn grace expire: he blinks while it runs, and a capture that
+    // lands on a blink frame shows an empty screen where he should be
+    for (var i = 0; i < 80; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    g.hx = bugX + 150;
+    g.facingRight = false;
+    await tester.pump(const Duration(milliseconds: 16));
     g.strikeTap = true;
     for (var i = 0; i < 8; i++) {
       await tester.pump(const Duration(milliseconds: 16));
@@ -53,11 +60,17 @@ void main() {
         'kills=${g.killed.length} '
         'prop=(${g.propX.toStringAsFixed(0)},${g.propY.toStringAsFixed(0)}) '
         'bug=${g.debugInsectXs()[0].toStringAsFixed(0)}');
+    for (var i = 0; i < 2; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
     await expectLater(
         find.byType(MaterialApp), matchesGoldenFile('shots/throw_hit.png'));
 
     // the return arriving
-    for (var i = 0; i < 200 && g.propOut > 0.6; i++) {
+    for (var i = 0; i < 200 && !g.propBack; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    for (var i = 0; i < 5; i++) {
       await tester.pump(const Duration(milliseconds: 16));
     }
     // ignore: avoid_print
