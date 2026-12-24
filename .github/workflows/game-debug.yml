@@ -1,19 +1,39 @@
-name: Game debug APK
+name: Geidi test build
 
-# The real game, built in DEBUG so nothing is minified, then re-signed with the
-# release keystore so it installs straight over the release APK and keeps the
-# save. This is the test for a release-only R8 failure: same code, same package
-# id, same signature, no minifier.
+# Builds the game with switches turned on for a test build: the same code, with
+# dart-define values and a mode, published on its own release tag. The live
+# build is untouched because every switch defaults to off when it is not passed.
 
 on:
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to publish under (never latest-apk)"
+        required: true
+        default: "unlocked"
+      mode:
+        description: "debug or release"
+        required: true
+        default: "release"
+      defines:
+        description: "dart-define values, e.g. UNLOCKED=true"
+        required: false
+        default: "UNLOCKED=true"
+      version_name:
+        description: "versionName"
+        required: true
+        default: "1.0.52"
+      version_code:
+        description: "versionCode"
+        required: true
+        default: "53"
 
 permissions:
   contents: write
 
 jobs:
-  debug:
-    name: Debug APK, release-signed
+  build:
+    name: ${{ inputs.tag }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -47,35 +67,26 @@ jobs:
       - name: Install packages
         run: flutter pub get
 
-      - name: Build the debug APK
+      - name: Build
         run: |
-          flutter build apk --debug
-
-      - name: Re-sign it with the release keystore
-        env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)
-          APK=build/app/outputs/flutter-apk/app-debug.apk
-          "$BT/zipalign" -p -f 4 "$APK" aligned.apk
-          "$BT/apksigner" sign \
-            --ks android/app/upload-keystore.jks \
-            --ks-pass "pass:$KEYSTORE_PASSWORD" \
-            --key-pass "pass:$KEY_PASSWORD" \
-            --ks-key-alias "$KEY_ALIAS" \
-            --out geidi-debug.apk aligned.apk
-          "$BT/apksigner" verify --print-certs geidi-debug.apk | head -3
-          ls -l geidi-debug.apk
-          sha256sum geidi-debug.apk
+          DEFINES=""
+          for d in ${{ inputs.defines }}; do DEFINES="$DEFINES --dart-define=$d"; done
+          flutter build apk --${{ inputs.mode }} $DEFINES \
+            --build-name "${{ inputs.version_name }}" \
+            --build-number "${{ inputs.version_code }}"
+          APK=build/app/outputs/flutter-apk/app-${{ inputs.mode }}.apk
+          cp "$APK" supergeidi-${{ inputs.tag }}.apk
+          ls -l supergeidi-${{ inputs.tag }}.apk
+          sha256sum supergeidi-${{ inputs.tag }}.apk
+          AAPT2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | tail -1)
+          "$AAPT2" dump badging supergeidi-${{ inputs.tag }}.apk | head -2 || true
 
       - name: Publish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release view game-debug >/dev/null 2>&1 || \
-            gh release create game-debug \
-              --title "Geidi debug APK" \
-              --notes "The real game built in debug, re-signed with the release key so it installs over the release APK."
-          gh release upload game-debug geidi-debug.apk --clobber
+          gh release view "${{ inputs.tag }}" >/dev/null 2>&1 || \
+            gh release create "${{ inputs.tag }}" \
+              --title "Geidi ${{ inputs.tag }}" \
+              --notes "Test build: ${{ inputs.defines }}, ${{ inputs.mode }}."
+          gh release upload "${{ inputs.tag }}" supergeidi-${{ inputs.tag }}.apk --clobber
