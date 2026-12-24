@@ -36,11 +36,11 @@ void main() {
     var shot = false;
     for (var i = 0; i < 600 && !shot; i++) {
       await frames(tester, 1);
-      if (g.demoHintKind == 1 && g.demoHintT > 0.9) shot = true;
+      if (g.demoPhase == 1 && g.demoPhaseT > 0.9) shot = true;
     }
     // ignore: avoid_print
-    print('DEMOSHOT kind=${g.demoHintKind} hint=${g.demoHint} '
-        'demo=${g.demo} hx=${g.hx.toStringAsFixed(0)}');
+    print('DEMOSHOT phase=${g.demoPhase} t=${g.demoPhaseT.toStringAsFixed(2)} '
+        'demo=${g.demo} hx=${g.hx.toStringAsFixed(0)} jumped=${g.demoJumped}');
     await expectLater(
         find.byType(MaterialApp), matchesGoldenFile('shots/feel_demo.png'));
   });

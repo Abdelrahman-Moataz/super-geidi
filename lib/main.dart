@@ -14,14 +14,94 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  await Save.load();
+  // Startup is not allowed to fail. A save file that will not read, an asset
+  // that will not load, a frame that throws: each of those is logged and
+  // stepped over, and the game still comes up. A phone that shows nothing at
+  // all is worse than a phone that shows the game with a missing sound.
+  final trouble = <String>[];
+  void note(String where, Object e, [StackTrace? st]) {
+    trouble.add('$where: $e');
+    // ignore: avoid_print
+    print('GEIDI startup $where failed: $e');
+    if (st != null) {
+      // ignore: avoid_print
+      print(st.toString().split('\n').take(6).join('\n'));
+    }
+  }
+
+  try {
+    WidgetsFlutterBinding.ensureInitialized();
+  } catch (e, st) {
+    note('binding', e, st);
+  }
+  try {
+    FlutterError.onError = (FlutterErrorDetails d) {
+      note('frame', d.exception, d.stack);
+    };
+    ui.PlatformDispatcher.instance.onError = (Object e, StackTrace st) {
+      note('platform', e, st);
+      return true; // swallowed on purpose: one bad frame is not the app
+    };
+  } catch (e, st) {
+    note('handlers', e, st);
+  }
+  // an error while building a screen shows a plain card instead of the grey
+  // rectangle, so a bad build still tells him the game is there
+  ErrorWidget.builder = (details) => _StartupCard(detail: '${details.exception}');
+
+  try {
+    await Save.load();
+  } catch (e, st) {
+    note('save', e, st);
+  }
   // A link can carry the whole save, which is what makes it survive a browser
   // with its site data cleared: the code in the address is read before the
   // game builds its first screen.
-  final carried = Uri.base.queryParameters['restore'];
-  if (carried != null && carried.isNotEmpty) Save.restore(carried);
-  runApp(const GeidiApp());
+  try {
+    final carried = Uri.base.queryParameters['restore'];
+    if (carried != null && carried.isNotEmpty) Save.restore(carried);
+  } catch (e, st) {
+    note('restore', e, st);
+  }
+  try {
+    runApp(const GeidiApp());
+  } catch (e, st) {
+    note('runApp', e, st);
+    runApp(const _StartupCard(detail: 'تعذر بدء اللعبة'));
+  }
+}
+
+/// What a screen that failed to build falls back to: the game's own colours and
+/// its name, so a broken frame never reads as a dead app.
+class _StartupCard extends StatelessWidget {
+  final String detail;
+  const _StartupCard({required this.detail});
+
+  @override
+  Widget build(BuildContext context) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: Container(
+          color: const Color(0xFFE8D8B0),
+          alignment: Alignment.center,
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              const Text('سوبر جعيدي',
+                  style: TextStyle(
+                      fontSize: 28,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF3A2412))),
+              const SizedBox(height: 8),
+              const Text('حصلت مشكلة في العرض، اضغط لإعادة المحاولة',
+                  style: TextStyle(fontSize: 14, color: Color(0xFF3A2412))),
+              const SizedBox(height: 6),
+              Text(detail,
+                  textDirection: TextDirection.ltr,
+                  style: const TextStyle(fontSize: 10, color: Color(0xFF6B4526))),
+            ],
+          ),
+        ),
+      );
 }
 
 // ------------------------------------------------------------- the save file
@@ -1853,30 +1933,7 @@ void drawGeidi(
 
     // what they carry: half the silhouette
     c.save();
-    if (me.carry == 0) {
-      c.translate(13, -46);
-      final runSwing = moving ? math.sin(phase + math.pi) * 0.55 : 0.0;
-      c.rotate(swing > 0
-          ? -0.9 + _swingArc(swing) + runSwing * 0.55
-          : hoeTilt + runSwing);
-      c.drawRect(Rect.fromCenter(center: const Offset(0, 17), width: 7, height: 60), edge);
-      c.drawRect(Rect.fromCenter(center: const Offset(0, 17), width: 5, height: 58),
-          Paint()..color = const Color(0xFF9E6B38));
-      c.save();
-      c.translate(3, -12);
-      c.rotate(-0.62);
-      c.drawRRect(
-          RRect.fromRectAndRadius(
-              Rect.fromCenter(center: const Offset(11, 0), width: 24, height: 7),
-              const Radius.circular(2)),
-          edge);
-      c.drawRRect(
-          RRect.fromRectAndRadius(
-              Rect.fromCenter(center: const Offset(11, 0), width: 22, height: 5),
-              const Radius.circular(2)),
-          Paint()..color = const Color(0xFFB8BCC7));
-      c.restore();
-    } else if (me.carry == 1 || me.carry == 6) {
+    if (me.carry == 1 || me.carry == 6) {
       // a long stick / cane, planted on the ground beside him
       final wood = Paint()..color = const Color(0xFF7A5230);
       c.translate(me.carry == 6 ? 19 : 21, -34);
@@ -1982,6 +2039,18 @@ void drawGeidi(
             ..style = PaintingStyle.stroke
             ..strokeWidth = 2.2);
     }
+    c.restore();
+
+    // The weapon. Every character strikes with the one thing they carry for it,
+    // drawn in the same hand and swung with the same arc, so the shop card, the
+    // idle pose and the swing all show it and none of them lies about the hit.
+    c.save();
+    // held out from the body and leaning away from it, so the head of it is
+    // never lost behind the robe at the size he is drawn on a phone
+    c.translate(19, -52);
+    final wRun = moving ? math.sin(phase + math.pi) * 0.55 : 0.0;
+    c.rotate(swing > 0 ? -0.9 + _swingArc(swing) + wRun * 0.55 : 0.52 + wRun);
+    _drawWeapon(c, me.weapon, edge);
     c.restore();
 
     c.restore();
@@ -3041,7 +3110,12 @@ class CharSpec {
   // people readable apart at the size they are drawn on a phone
   final double hScale, wScale;
   final int head; // 0 taqibi, 1 turban, 2 scarf, 3 child hair, 4 tarboosh
-  final int carry; // 0 hoe, 1 stick, 2 bucket, 3 head basket, 4 melon, 5 sling, 6 cane
+  final int carry; // the prop: 0 nothing, 1 stick, 2 bucket, 3 head basket, 4 melon, 5 sling, 6 cane
+  // what they strike with, in the hand that swings: 0 hoe, 1 stick, 2 paddle,
+  // 3 mallet, 4 staff. One mechanic, one reach, one timing; only the shape
+  // changes, so the shop card, the idle pose and the swing all show the same
+  // weapon and it never lies about what the strike does.
+  final int weapon;
   final int beard; // 0 none, 1 moustache, 2 full beard
   final bool longDress;
   final bool child; // rounder cheeks, bigger eyes, short body
@@ -3066,6 +3140,7 @@ class CharSpec {
       this.wScale = 1.0,
       this.head = 0,
       this.carry = 0,
+      this.weapon = 1,
       this.beard = 1,
       this.longDress = true,
       this.child = false,
@@ -3088,43 +3163,47 @@ class CharSpec {
 // short session away and the top of the ladder is a long save
 const List<CharSpec> cast = [
   CharSpec('جعيدي', 'من غير عيوب ومن غير ميزة', 0, Color(0xFFFDF7EB),
-      Color(0xFFE63D33), Color(0xFFD99E6B), 1.0, 1.0, 3, ab: 'متوازن'),
+      Color(0xFFE63D33), Color(0xFFD99E6B), 1.0, 1.0, 3,
+      ab: 'متوازن', weapon: 0),
   CharSpec('حمدي الشاطر', 'بيجري أسرع من جعيدي', 15, Color(0xFF9CC3E8),
       Color(0xFF2C6FD1), Color(0xFFD99E6B), 1.18, 1.0, 3,
-      hScale: 1.06, wScale: 0.88, head: 5, carry: 7, beard: 0,
+      hScale: 1.06, wScale: 0.88, head: 5, carry: 7, beard: 0, weapon: 1,
       outfit: 1, feet: 1, hair: Color(0xFF241812), ab: 'سرعة'),
   CharSpec('عم صابر', 'قلبه زيادة، وبيطلع من الترعة على طول', 40, Color(0xFFD9CFB4),
       Color(0xFF3C7A46), Color(0xFFC98B57), 0.9, 1.0, 4,
       hScale: 0.84, wScale: 1.14, head: 1, carry: 1, beard: 2, old: true,
-      outfit: 2, feet: 1, stoop: 0.10, hair: Color(0xFFF2EDE4),
+      weapon: 4, outfit: 2, feet: 1, stoop: 0.10, hair: Color(0xFFF2EDE4),
       ab: 'عصاية', wadeMul: 0.3),
   CharSpec('ست أمينة', 'شوطتها أطول، بتوصل أبعد', 80, Color(0xFFF6E7D8),
       Color(0xFFB3508C), Color(0xFFD99E6B), 1.0, 1.4, 3,
-      wScale: 0.96, head: 2, carry: 2, beard: 0, woman: true, ab: 'مدى'),
+      wScale: 0.96, head: 2, carry: 2, beard: 0, woman: true, ab: 'مدى',
+      weapon: 2),
   CharSpec('نور', 'بتشد القش من بعيد، بس قلبها ضعيف', 130, Color(0xFFF8DDE8),
       Color(0xFFC64B7D), Color(0xFFE0AC7C), 1.26, 0.95, 2,
       hScale: 0.66, wScale: 0.86, head: 3, carry: 5, beard: 0, child: true,
-      longDress: false, hair: Color(0xFF3A2418), ab: 'مغناطيس', magnetMul: 2.1),
+      weapon: 1, longDress: false, hair: Color(0xFF3A2418), ab: 'مغناطيس',
+      magnetMul: 2.1),
   CharSpec('رجب الطويل', 'طول إيده، بيوصل من بعيد خالص', 190, Color(0xFFE7E1CF),
       Color(0xFF2F5F8F), Color(0xFFB87F4F), 0.95, 1.5, 3,
-      hScale: 1.18, wScale: 0.78, head: 6, carry: 8, beard: 1,
+      hScale: 1.18, wScale: 0.78, head: 6, carry: 8, beard: 1, weapon: 4,
       outfit: 3, feet: 0, hair: Color(0xFF3A2418), ab: 'مدى'),
   CharSpec('الست فاطمة', 'السلسلة بتفضل شغالة معاها أطول', 260,
       Color(0xFFEFE3D0), Color(0xFF9B4A2F), Color(0xFFD99E6B), 0.86, 1.1, 4,
       hScale: 1.06, head: 2, carry: 3, beard: 0, woman: true, ab: 'سلسلة',
-      streakMul: 2.0),
+      weapon: 2, streakMul: 2.0),
   CharSpec('حسن البطيخ', 'بيكسر الصناديق بجسمه من غير شطبة', 340,
       Color(0xFFDCEBD6), Color(0xFF2F6B34), Color(0xFFB87F4F), 0.82, 1.0, 5,
       hScale: 0.97, wScale: 1.28, head: 6, carry: 4, beard: 1, ab: 'صندوق',
-      crateTouch: true),
+      weapon: 3, crateTouch: true),
   CharSpec('توحه', 'أسرع واحد وبينط عالي، وقلبه صغير', 430, Color(0xFFF3E2C4),
       Color(0xFFD0762B), Color(0xFFE0AC7C), 1.3, 0.9, 2,
       hScale: 0.72, wScale: 0.9, head: 3, carry: 5, beard: 0, child: true,
-      longDress: false, hair: Color(0xFF2A1B12), ab: 'قفزة', jumpMul: 1.16),
+      weapon: 1, longDress: false, hair: Color(0xFF2A1B12), ab: 'قفزة',
+      jumpMul: 1.16),
   CharSpec('العمدة', 'بيبدأ المرحلة بقوة، وبيمشي بشويش', 540, Color(0xFFEFE6D2),
       Color(0xFF5B3A7E), Color(0xFFC98B57), 0.85, 1.2, 5,
       hScale: 1.04, wScale: 1.2, head: 4, carry: 6, beard: 2, old: true,
-      hair: Color(0xFFB9B0A2), ab: 'بداية قوية', startPower: 1),
+      weapon: 4, hair: Color(0xFFB9B0A2), ab: 'بداية قوية', startPower: 1),
 ];
 
 // A beetle's shell, left behind when he stomps one. Standing still it can be
@@ -3437,8 +3516,14 @@ class GeidiGame extends FlameGame {
   /// they can be heard anyway.
   void wakeAudio() {
     if (!audioEnabled || _audioReady) return;
-    for (final n in ['jump', 'hoe', 'straw', 'stomp', 'hurt', 'win']) {
-      _sfx[n] = AudioPlayer()..setReleaseMode(ReleaseMode.stop);
+    try {
+      for (final n in ['jump', 'hoe', 'straw', 'stomp', 'hurt', 'win']) {
+        _sfx[n] = AudioPlayer()..setReleaseMode(ReleaseMode.stop);
+      }
+    } catch (_) {
+      // no audio on this phone: the game plays on, silently
+      audioEnabled = false;
+      return;
     }
     for (final n in [
       'voice_jump',
@@ -3767,9 +3852,10 @@ class GeidiGame extends FlameGame {
   double demoT = 0;
   String demoHint = '';
   double demoHintT = 0;
-  int demoHintKind = 0; // 0 walk right, 1 swipe up, 2 double tap
-  double demoStrikeCd = 0;
-  double demoJumpCd = 0;
+  int demoPhase = 0; // 0 left, 1 right, 2 swipe up, 3 double tap
+  double demoPhaseT = 0;
+  bool demoJumped = false;
+  bool demoStruck = false;
   int? touchId;
   Offset touchStart = Offset.zero;
   Offset touchPos = Offset.zero;
@@ -3791,11 +3877,10 @@ class GeidiGame extends FlameGame {
   void _beginDemo() {
     demo = true;
     demoT = 0;
-    demoHint = '';
-    demoHintT = 0;
-    demoHintKind = 0;
-    demoStrikeCd = 2.4;
-    demoJumpCd = 0;
+    demoPhase = 0;
+    demoPhaseT = 0;
+    demoJumped = false;
+    demoStruck = false;
     analog = 0;
     Save.seenDemo = true;
     Save.write(straw: straw, owned: ownedMask, charIndex: charIndex);
@@ -3807,8 +3892,8 @@ class GeidiGame extends FlameGame {
   void _endDemo() {
     if (!demo) return;
     demo = false;
-    demoHint = '';
-    demoHintT = 0;
+    demoPhase = 0;
+    demoPhaseT = 0;
     analog = 0;
     jumpTap = false;
     strikeTap = false;
@@ -3833,54 +3918,43 @@ class GeidiGame extends FlameGame {
   // it swings. Each action lights the gesture that causes it.
   void _runDemo(double dt) {
     demoT += dt;
+    demoPhaseT += dt;
     invuln = math.max(invuln, 0.8); // a bug cannot end it
-    if (demoHintT > 0) demoHintT -= dt;
-    if (demoStrikeCd > 0) demoStrikeCd -= dt;
-    if (demoJumpCd > 0) demoJumpCd -= dt;
 
-    // it always walks to the right, unless it is in the middle of a gesture
-    analog = 1.0;
-
-    if (onGround && demoJumpCd <= 0) {
-      // a canal just ahead: the jump that the gesture is for
-      final overCanal = level.water.any((w) =>
-          w[0] - 150 < hx && hx < w[0] + 6 && w[1] > hx);
-      // a bug just ahead, low enough to land on: the stomp
-      var bugAhead = false;
-      for (var i = 0; i < level.insects.length; i++) {
-        if (killed.contains(i)) continue;
-        final bx = level.insects[i].dx + (insOff[i] ?? 0.0);
-        if (bx > hx + 40 && bx < hx + 140 && (insLift[i] ?? 0) < 40) {
-          bugAhead = true;
+    // four beats, one gesture each: left, right, the swipe up, the double tap
+    const beats = [2.0, 2.2, 2.4, 2.2];
+    switch (demoPhase) {
+      case 0:
+        analog = -1.0; // a thumb on the left half
+        break;
+      case 1:
+        analog = 1.0; // and on the right
+        break;
+      case 2:
+        // still walking right, and the jump comes out of the same thumb
+        analog = 1.0;
+        final overCanal = level.water.any((w) =>
+            hx + 150 > w[0] && hx < w[0] + 10 && w[1] > hx);
+        if (!demoJumped && onGround && (overCanal || demoPhaseT > 0.85)) {
+          jumpTap = true;
+          demoJumped = true;
         }
-      }
-      if (overCanal || bugAhead) {
-        jumpTap = true;
-        demoJumpCd = 0.7;
-        demoHintKind = 1;
-        demoHint = 'اسحب صباعك لفوق وانط';
-        demoHintT = 1.3;
-      }
+        break;
+      case 3:
+        analog = 0;
+        if (!demoStruck && demoPhaseT > 0.45) {
+          strikeTap = true;
+          demoStruck = true;
+        }
+        break;
     }
-    // the swing, once he has been walking for a moment
-    if (demoStrikeCd <= 0 && demoT > 2.6 && onGround) {
-      strikeTap = true;
-      demoStrikeCd = 2.6;
-      demoHintKind = 2;
-      demoHint = 'دوس مرتين واضرب بالنبوت';
-      demoHintT = 1.3;
+    if (demoPhaseT > beats[demoPhase]) {
+      demoPhase += 1;
+      demoPhaseT = 0;
+      demoJumped = false;
+      demoStruck = false;
+      if (demoPhase > 3) _endDemo();
     }
-    if (demoHintT <= 0 && demoHintKind != 0) {
-      demoHintKind = 0;
-      demoHint = 'المس نص الشاشة اليمين وامشي';
-      demoHintT = 0.9;
-    }
-    if (demoHint.isEmpty) {
-      demoHint = 'المس نص الشاشة اليمين وامشي';
-      demoHintT = 0.9;
-    }
-    // long enough to show everything, short enough not to bore him
-    if (demoT > 7.0) _endDemo();
   }
 
   void _requestJump() {
@@ -3899,7 +3973,11 @@ class GeidiGame extends FlameGame {
     final sz = size.toSize();
 
     if (demo) {
-      if (isDown) _endDemo();
+      // a stray thumb during the demonstration is ignored; only the marked
+      // skip button ends it, so it always gets to show all four gestures
+      if (isDown && demoSkipRect(_gameRect(sz)).contains(points.values.first)) {
+        _endDemo();
+      }
       return;
     }
 
@@ -3943,7 +4021,8 @@ class GeidiGame extends FlameGame {
     final dx = p.dx - touchStart.dx;
     final up = touchStart.dy - p.dy;
 
-    // a swipe up is a jump, and from then on this touch stops steering
+    // a swipe up is a jump, and the same thumb keeps steering: jumping
+    // straight up is useless for crossing anything
     if (!touchSwiped && up > _swipeUp) {
       touchSwiped = true;
       _requestJump();
@@ -3955,7 +4034,7 @@ class GeidiGame extends FlameGame {
   // the finger moves: a thumb that just rests on one half has to keep him
   // walking, and a tap that is already over has to leave him still.
   void _applyTouch(Size sz) {
-    if (touchId == null || dead || touchSwiped) {
+    if (touchId == null || dead) {
       analog = 0;
       return;
     }
@@ -4498,8 +4577,11 @@ class GeidiGame extends FlameGame {
     if (jumpHeld && !prevJump) jumpBuf = 0.18; else if (jumpBuf > 0) jumpBuf -= dt;
     if (jumpBuf > 0 && coyote > 0) {
       // one jump, the same height every time: a jump that changes with his
-      // speed is a jump he cannot aim
-      var jv = -880.0;
+      // speed is a jump he cannot aim. 700 with 1500 up is about 163 px high
+      // and 0.87 s in the air, which is 287 px of ground at walking pace: the
+      // widest canal in the field is 136 px, so a run-and-jump clears it with
+      // room, and he is not floating over the level.
+      var jv = -700.0;
       if (cane) jv *= 1.15;
       vy = jv * me.jumpMul;
       onGround = false;
@@ -4536,7 +4618,7 @@ class GeidiGame extends FlameGame {
     // the way down is quicker than the way up: the arc has a peak he can aim at
     // lighter than it was: 1400 up and 2100 down gives him Mario's floaty
     // rise and a quick fall, where the old 2200/3960 cut the jump short
-    vy += (vy < 0 ? 1300.0 : 1950.0) * dt;
+    vy += (vy < 0 ? 1500.0 : 2050.0) * dt;
     hy += vy * dt;
     final wasOnGround = onGround;
     final fallVy = vy;
@@ -8625,8 +8707,8 @@ class GeidiGame extends FlameGame {
   // a wall of text is not a demonstration.
   void _drawDemo(Canvas c, Size sz, Rect gr) {
     if (!demo) return;
-    // where a right thumb actually rests: over the field, right of centre
-    final fx = gr.left + gr.width * 0.74;
+    final left = gr.left + gr.width * 0.26;
+    final right = gr.left + gr.width * 0.74;
     final fy = gr.top + gr.height * 0.66;
     final t = demoT;
     final thumb = Paint()..color = const Color(0x55FFFFFF);
@@ -8634,64 +8716,85 @@ class GeidiGame extends FlameGame {
       ..color = const Color(0xCCFFE7A8)
       ..style = PaintingStyle.stroke
       ..strokeWidth = 3;
+    final label = switch (demoPhase) {
+      0 => 'المس نص الشاشة الشمال وامشي شمال',
+      1 => 'المس نص الشاشة اليمين وامشي يمين',
+      2 => 'اسحب صباعك لفوق وانط',
+      _ => 'دوس مرتين واضرب بالنبوت',
+    };
 
-    // the thumb itself, wherever this gesture happens
-    if (demoHintKind == 1) {
-      // a swipe up: the thumb rises and leaves a trail behind it
-      final k = (math.sin(t * 3.0) + 1) / 2;
-      final from = Offset(fx, fy);
-      final to = Offset(fx, fy - gr.height * 0.22);
+    if (demoPhase == 2) {
+      // the swipe up: the thumb rises out of the right half
+      final k = (math.sin(t * 3.2) + 1) / 2;
+      final from = Offset(right, fy);
+      final to = Offset(right, fy - gr.height * 0.22);
       final at = Offset.lerp(from, to, k)!;
       c.drawLine(from, at, Paint()
         ..color = const Color(0x66FFE7A8)
         ..strokeWidth = 5
         ..strokeCap = StrokeCap.round);
-      final head = Path()
-        ..moveTo(at.dx, at.dy - 16)
-        ..lineTo(at.dx + 12, at.dy + 4)
-        ..lineTo(at.dx - 12, at.dy + 4)
-        ..close();
-      c.drawPath(head, Paint()..color = const Color(0xCCFFE7A8));
+      c.drawPath(
+          Path()
+            ..moveTo(at.dx, at.dy - 16)
+            ..lineTo(at.dx + 12, at.dy + 4)
+            ..lineTo(at.dx - 12, at.dy + 4)
+            ..close(),
+          Paint()..color = const Color(0xCCFFE7A8));
       c.drawCircle(at, 26, thumb);
       c.drawCircle(at, 26, ring);
-    } else if (demoHintKind == 2) {
-      // a double tap: two rings, one after the other
+    } else if (demoPhase == 3) {
+      // the double tap: two rings, one after the other
       for (final d in [0.0, 0.16]) {
         final k = ((t * 1.6 + d) % 1.0);
-        c.drawCircle(Offset(fx, fy), 24 + 26 * k,
+        c.drawCircle(Offset(right, fy), 24 + 26 * k,
             Paint()
               ..color = Color.fromRGBO(255, 231, 168, (1 - k) * 0.75)
               ..style = PaintingStyle.stroke
               ..strokeWidth = 3);
       }
-      c.drawCircle(Offset(fx, fy), 24, thumb);
-      c.drawCircle(Offset(fx, fy), 24, ring);
+      c.drawCircle(Offset(right, fy), 24, thumb);
+      c.drawCircle(Offset(right, fy), 24, ring);
     } else {
-      // a touch on the right half, breathing so it reads as a press
+      // a touch on the half the phase is walking toward
+      final at = Offset(demoPhase == 0 ? left : right, fy);
       final k = (math.sin(t * 2.6) + 1) / 2;
-      c.drawCircle(Offset(fx, fy), 30 + 8 * k, thumb);
-      c.drawCircle(Offset(fx, fy), 30 + 8 * k, ring);
+      c.drawCircle(at, 30 + 8 * k, thumb);
+      c.drawCircle(at, 30 + 8 * k, ring);
     }
 
-    if (demoHint.isNotEmpty) {
-      final w = math.min(sz.width * 0.52, 380.0);
-      // the line sits just above the finger, so the words and the gesture are
-      // read together
-      final rect = Rect.fromCenter(
-          center: Offset(fx, fy - gr.height * 0.30),
-          width: w,
-          height: 42);
-      c.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(14)),
-          Paint()..color = const Color(0xD914100A));
-      _text(c, demoHint, rect.center, 17, const Color(0xFFFFF3D2),
-          align: TextAlign.center, weight: FontWeight.w800, maxWidth: w - 18);
-    }
+    // the label stays up for the whole beat, so it can be read
+    final w = math.min(sz.width * 0.56, 400.0);
+    final rect = Rect.fromCenter(
+        center: Offset(gr.center.dx, gr.top + gr.height * 0.20),
+        width: w,
+        height: 42);
+    c.drawRRect(RRect.fromRectAndRadius(rect, const Radius.circular(14)),
+        Paint()..color = const Color(0xE614100A));
+    _text(c, label, rect.center, 17, const Color(0xFFFFF3D2),
+        align: TextAlign.center, weight: FontWeight.w800, maxWidth: w - 18);
 
-    // one line at the very top: this is a demonstration, and a touch takes over
-    _text(c, 'دي تجربة بتلعب لوحدها — دوس في أي مكان تلعب انت',
-        Offset(gr.center.dx, gr.top + 8), 13, const Color(0xCCFFF3D2),
+    // a deliberate tap here is the only thing that ends it early
+    final skip = demoSkipRect(gr);
+    c.drawRRect(
+        RRect.fromRectAndRadius(skip, const Radius.circular(12)),
+        Paint()..color = const Color(0xCC14100A));
+    c.drawRRect(
+        RRect.fromRectAndRadius(skip, const Radius.circular(12)),
+        Paint()
+          ..color = const Color(0x88FFE7A8)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 2);
+    _text(c, 'تخطي', skip.center, 14, const Color(0xFFFFF3D2),
+        align: TextAlign.center, weight: FontWeight.w700, maxWidth: skip.width - 8);
+
+    _text(c, 'دي تجربة بتلعب لوحدها', Offset(gr.center.dx, gr.top + 8), 13,
+        const Color(0xCCFFF3D2),
         align: TextAlign.center, maxWidth: gr.width - 40);
   }
+
+  /// where the skip button sits, so the touch test and the drawing agree
+  Rect demoSkipRect(Rect gr) => Rect.fromLTWH(
+      gr.right - 96, gr.top + gr.height * 0.20 - 21, 86, 36);
 
   void _drawHud(Canvas c, Size sz, Rect gr) {
     final band = _bandHeight(sz);
@@ -10154,7 +10257,7 @@ void drawHeroStyle(
       _folk(c, me, t, moving, phase, bob);
       break;
     case 5:
-      _paper(c, me, t, moving, phase, bob);
+      _paper(c, me, t, moving, phase, bob, swing: swing);
       break;
     default:
       _water(c, me, t, moving, phase, bob);
@@ -10581,7 +10684,16 @@ void _chibi(Canvas c, CharSpec me, double t, bool moving, double phase, double b
   // ---- what he carries
   final fh = handAt(false);
   final bhand = handAt(true);
-  switch (me.carry) {
+  // every character holds his own weapon, in the same hand, at the same angle:
+  // it is what he is seen with in the card, standing, and swinging
+  c.save();
+  c.translate(fh.dx + 2, fh.dy - 2);
+  c.rotate(_propAngle(0.44, moving, phase, t, swing));
+  _drawWeapon(c, me.weapon, line);
+  c.restore();
+  // a bare stick or a hoe in the prop list is the weapon he already holds, so
+  // it is not drawn twice; a jar, a melon or a cage still rides along
+  switch (me.carry == 0 || me.carry == 1 ? -1 : me.carry) {
     case 0: // the hoe, held out to the side, its own angle and grip
       c.save();
       c.translate(fh.dx, fh.dy);
@@ -10801,6 +10913,152 @@ void _chibi(Canvas c, CharSpec me, double t, bool moving, double phase, double b
 // naboot through a wide arc and lets it carry past the target. It is the same
 // motion for every character that holds something, and it changes nothing about
 // what the swing reaches: the hit boxes still key off the timer, not this.
+
+/// One shape per weapon, drawn small: the head is what tells them apart, so it
+/// is big and flat rather than detailed.
+void drawWeaponForTest(Canvas c, int kind, Paint edge) => _drawWeapon(c, kind, edge);
+
+void _drawWeapon(Canvas c, int kind, Paint edge) {
+  final wood = Paint()..color = const Color(0xFF9E6B38);
+  final metal = Paint()..color = const Color(0xFFB8BCC7);
+  // the grip is the origin, the head is up above it where it can be seen, and
+  // the shaft runs down a short way past the hand: at phone size a long shaft
+  // reads as a plank across the body, not as a weapon
+  void shaft(double w, double top, double bottom) {
+    c.drawRect(Rect.fromLTRB(-w - 1, top, w + 1, bottom), edge);
+    c.drawRect(Rect.fromLTRB(-w + 1, top + 1, w - 1, bottom - 1), wood);
+  }
+
+  switch (kind) {
+    case 0: // the hoe: a shaft with a blade across the top
+      shaft(2.4, -16, 15);
+      c.save();
+      c.translate(1, -14);
+      c.rotate(-0.62);
+      c.drawRRect(
+          RRect.fromRectAndRadius(
+              Rect.fromCenter(center: const Offset(12, 0), width: 26, height: 9),
+              const Radius.circular(2)),
+          edge);
+      c.drawRRect(
+          RRect.fromRectAndRadius(
+              Rect.fromCenter(center: const Offset(12, 0), width: 23, height: 6),
+              const Radius.circular(2)),
+          metal);
+      c.restore();
+      break;
+    case 1: // the naboot: a straight stick with a knob
+      shaft(2.6, -22, 16);
+      c.drawCircle(const Offset(0, -20), 7.5, edge);
+      c.drawCircle(const Offset(0, -20), 5.5, wood);
+      break;
+    case 2: // the paddle: a flat rounded blade on a short handle
+      shaft(2.2, 2, 15);
+      c.drawRRect(
+          RRect.fromRectAndRadius(
+              Rect.fromCenter(center: const Offset(0, -13), width: 23, height: 30),
+              const Radius.circular(10)),
+          edge);
+      c.drawRRect(
+          RRect.fromRectAndRadius(
+              Rect.fromCenter(center: const Offset(0, -13), width: 19, height: 26),
+              const Radius.circular(9)),
+          wood);
+      break;
+    case 3: // the mallet: a heavy square head
+      shaft(2.6, 4, 15);
+      c.drawRect(Rect.fromCenter(center: const Offset(0, -14), width: 30, height: 22), edge);
+      c.drawRect(Rect.fromCenter(center: const Offset(0, -14), width: 26, height: 18), wood);
+      break;
+    default: // the staff: longer than the stick, with a crook at the top
+      shaft(2.2, -30, 20);
+      c.drawPath(
+          Path()
+            ..moveTo(0, -26)
+            ..quadraticBezierTo(-14, -34, -12, -46),
+          Paint()
+            ..color = edge.color
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 7
+            ..strokeCap = StrokeCap.round);
+      c.drawPath(
+          Path()
+            ..moveTo(0, -26)
+            ..quadraticBezierTo(-14, -34, -12, -46),
+          Paint()
+            ..color = wood.color
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 4.5
+            ..strokeCap = StrokeCap.round);
+      break;
+  }
+}
+
+/// The weapon as the side-view hero holds it. Five shapes, each with a head
+/// that reads at the size he is drawn: a hoe blade, a knobbed stick, a paddle,
+/// a mallet and a staff with a crook.
+void _weaponInHand(Canvas c, int kind, Offset hand, double swing,
+    void Function(Path, Color) layer, Paint line, bool striking) {
+  c.save();
+  c.translate(hand.dx, hand.dy);
+  c.rotate(striking ? -0.9 + _swingArc(swing) : 0.34);
+  const wood = Color(0xFF8A5A32);
+  const metal = Color(0xFF9AA0AC);
+  Path shaft(double w, double top, double bottom) => Path()
+    ..moveTo(-w, top)
+    ..lineTo(w, top)
+    ..lineTo(w * 1.25, bottom)
+    ..lineTo(-w * 0.9, bottom)
+    ..close();
+  switch (kind) {
+    case 0: // the hoe
+      layer(shaft(2.1, -6, 46), wood);
+      layer(
+          Path()
+            ..moveTo(-2, -10)
+            ..lineTo(18, -19)
+            ..lineTo(21, -12)
+            ..lineTo(-1, -4)
+            ..close(),
+          metal);
+      break;
+    case 1: // the naboot: a knobbed stick
+      layer(shaft(2.2, -14, 44), wood);
+      layer(Path()..addOval(Rect.fromCenter(center: const Offset(0, -18), width: 11, height: 11)), wood);
+      break;
+    case 2: // the paddle
+      layer(shaft(1.9, 4, 42), wood);
+      layer(
+          Path()
+            ..addRRect(RRect.fromRectAndRadius(
+                Rect.fromCenter(center: const Offset(0, -10), width: 17, height: 26),
+                const Radius.circular(8))),
+          wood);
+      break;
+    case 3: // the mallet
+      layer(shaft(2.2, 2, 44), wood);
+      layer(
+          Path()
+            ..addRRect(RRect.fromRectAndRadius(
+                Rect.fromCenter(center: const Offset(0, -13), width: 24, height: 17),
+                const Radius.circular(3))),
+          wood);
+      break;
+    default: // the staff, longer, with a crook at the top
+      layer(shaft(1.8, -30, 52), wood);
+      layer(
+          Path()
+            ..moveTo(0, -30)
+            ..quadraticBezierTo(-12, -38, -9, -47)
+            ..lineTo(-5, -46)
+            ..quadraticBezierTo(-7, -39, 1, -32)
+            ..close(),
+          wood);
+      break;
+  }
+  c.restore();
+}
+
 double _swingArc(double swing) {
   // The swing timer runs 0.34 down to 0; p is 0 at the start and 1 at the end.
   // The naboot is drawn from the hand with the blade at its far end, so the
@@ -11091,7 +11349,8 @@ void _folk(Canvas c, CharSpec me, double t, bool moving, double phase, double bo
 
 // ---- F. paper cut: a few stacked layers, a soft shadow between each, so the
 // figure has real depth without any shading at all
-void _paper(Canvas c, CharSpec me, double t, bool moving, double phase, double bob) {
+void _paper(Canvas c, CharSpec me, double t, bool moving, double phase, double bob,
+    {double swing = -1}) {
   final b = bob * 0.6;
   const cream = Color(0xFFF2E6C8);
   const creamDeep = Color(0xFFDBC9A2);
@@ -11174,22 +11433,10 @@ void _paper(Canvas c, CharSpec me, double t, bool moving, double phase, double b
     ..close();
   layer(sleeve, cream);
   layer(Path()..addOval(Rect.fromCenter(center: hand, width: 9, height: 10)), skin);
-  if (me.carry == 0) {
-    final hoe = Path()
-      ..moveTo(hand.dx - 1.8, hand.dy - 6)
-      ..lineTo(hand.dx + 1.8, hand.dy - 6)
-      ..lineTo(hand.dx + 3.4, hand.dy + 44)
-      ..lineTo(hand.dx - 0.4, hand.dy + 44)
-      ..close();
-    layer(hoe, const Color(0xFF8A5A32));
-    final blade = Path()
-      ..moveTo(hand.dx - 2, hand.dy - 10)
-      ..lineTo(hand.dx + 18, hand.dy - 19)
-      ..lineTo(hand.dx + 21, hand.dy - 12)
-      ..lineTo(hand.dx - 1, hand.dy - 4)
-      ..close();
-    layer(blade, const Color(0xFF9AA0AC));
-  }
+  // the weapon in his hand: the same one in the shop card, standing still, and
+  // in the swing, and it turns with the swing so the hit is visible
+  _weaponInHand(c, me.weapon, hand, swing, layer,
+      Paint()..color = inkC, swing >= 0);
 
   // head, then turban, then the face cut into the top layer
   layer(

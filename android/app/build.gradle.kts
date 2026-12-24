@@ -29,7 +29,10 @@ android {
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
-        targetSdk = flutter.targetSdkVersion
+        // 35 rather than the toolchain default of 36: it is the level every
+        // Android 15 device exercises and the last one Play accepted without
+        // question. Bump to 36 before a Play submission and re-test.
+        targetSdk = 35
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
         // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
         // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
@@ -58,6 +61,11 @@ android {
             val noShrink = (project.findProperty("noshrink") as String?) == "true"
             isMinifyEnabled = !noShrink
             isShrinkResources = !noShrink
+            // keep rules for the plugins R8 cannot see through
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro"
+            )
             signingConfig = if (keystorePropsFile.exists())
                 signingConfigs.getByName("release")
             else signingConfigs.getByName("debug")
