@@ -128,9 +128,11 @@ def master(with_figure=True, safe=False):
     rounded_bg(d)
     if with_figure:
         # the adaptive and maskable safe zone: the figure inside the middle 66%
-        k = 0.80 if safe else 1.0
+        # the figure is drawn bigger than the frame and centred, so at 96 px on
+        # a home screen he still reads as a figure with a hoe and not as a speck
+        k = 0.80 if safe else 1.14
         fig_w = 1024 * k
-        figure(d, scale=fig_w / 1024, dx=(S - fig_w) / 2, dy=(S - fig_w) / 2 + 40 * k)
+        figure(d, scale=fig_w / 1024, dx=(S - fig_w) / 2, dy=(S - fig_w) / 2 + 96 * k)
     return img
 
 
