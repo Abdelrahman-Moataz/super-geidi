@@ -3867,7 +3867,7 @@ class GeidiGame extends FlameGame {
       strikeTap = true;
       demoStrikeCd = 2.6;
       demoHintKind = 2;
-      demoHint = 'دوس مرتين واضرب بالشبوت';
+      demoHint = 'دوس مرتين واضرب بالنبوت';
       demoHintT = 1.3;
     }
     if (demoHintT <= 0 && demoHintKind != 0) {
