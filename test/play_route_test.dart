@@ -15,9 +15,13 @@ void main() {
     g.demo = false;
     g.demoRequested = false;
     final w = g.size.x, h = g.size.y;
-    final thumb = Offset(w * 0.78, h * 0.72);
+    // the thumb is a stick anywhere on the screen now: put it down, drag it
+    // right by a full tilt, and hold there
+    final down = Offset(w * 0.5, h * 0.72);
+    final thumb = down.translate(58, 0);
 
-    // thumb down on the right half and hold: he walks
+    // thumb down, then dragged right: he walks
+    g.onPointer({1: down}, true);
     g.onPointer({1: thumb}, true);
     for (var i = 0; i < 40; i++) {
       g.update(1 / 60);
@@ -26,7 +30,7 @@ void main() {
     print('WALK x0=${walkStart.toStringAsFixed(0)} analog=${g.analog}');
     expect(g.hx, greaterThan(walkStart - 1), reason: 'he did not walk right');
 
-    // the same thumb swipes up: a jump, and the thumb stays on the right
+    // the same thumb swipes up: a jump, and the thumb stays to the right
     g.onPointer({1: thumb.translate(0, -110)}, true);
     g.update(1 / 60);
     expect(g.onGround, isFalse, reason: 'the swipe up did not get him airborne');
@@ -45,6 +49,8 @@ void main() {
     print('AIR from=${airStart.toStringAsFixed(0)} to=${airNow.toStringAsFixed(0)} '
         'gain=${(airNow - airStart).toStringAsFixed(0)} '
         'frames=$frames apexY=${apexY.toStringAsFixed(0)} analog=${g.analog}');
+    // the pace is deliberately slower than it was, so the bar moved with it;
+    // the real guard is the canal below: he has to land with his hearts intact
     expect(airNow - airStart, greaterThan(160),
         reason: 'the jump did not carry him forward while he held right');
 

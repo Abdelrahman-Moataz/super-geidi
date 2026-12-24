@@ -21,37 +21,45 @@ GeidiGame fresh({int kind = 0, double bugX = 900}) {
 }
 
 void main() {
-  test('any contact from above is a stomp, at every height and speed', () {
+  test('a fall onto a bug kills it, walking into one does not', () {
     for (var kind = 0; kind < 3; kind++) {
-      for (final dy in [-60.0, -40.0, -20.0, -4.0, 1.0]) {
-        for (final vy in [0.0, 120.0, 400.0, 900.0]) {
-          final g = fresh(kind: kind);
-          // one frame first, so the bug's own height for this frame is known
-          // (a hopper lifts itself, a flyer hangs well off the ground)
-          g.update(1 / 60);
-          final bx = g.debugInsectXs()[0];
-          final iy = g.debugInsectYs()[0];
-          g.hx = bx;
-          g.hy = iy + dy;
-          g.vy = vy;
-          var killed = false;
-          for (var i = 0; i < 30 && !killed; i++) {
-            g.update(1 / 60);
-            killed = g.killed.contains(0);
-          }
-          // ignore: avoid_print
-          print('STOMP kind=$kind dy=$dy vy=$vy killed=$killed dead=${g.dead} '
-              'lives=${g.lives}');
-          expect(killed, isTrue,
-              reason: 'kind $kind dy $dy vy $vy was not stomped');
-          expect(g.dead, isFalse,
-              reason: 'kind $kind dy $dy vy $vy killed him');
-          expect(g.lives, 3);
-        }
+      // coming down on it: killed
+      final a = fresh(kind: kind);
+      a.update(1 / 60);
+      final bx = a.debugInsectXs()[0];
+      final iy = a.debugInsectYs()[0];
+      a.hx = bx;
+      a.hy = iy - 34;
+      a.vy = 300;
+      var killed = false;
+      for (var i = 0; i < 40 && !killed; i++) {
+        a.update(1 / 60);
+        killed = a.killed.contains(0);
       }
+      // ignore: avoid_print
+      print('FALL kind=$kind killed=$killed dead=${a.dead} lives=${a.lives}');
+      expect(killed, isTrue, reason: 'kind $kind was not killed by a fall');
+      expect(a.dead, isFalse, reason: 'kind $kind killed him on the way down');
+
+      // level with it, no fall, nothing pressed: it lives and he is hurt,
+      // which is the rule that used to kill bugs just for him being close
+      final b = fresh(kind: kind);
+      b.update(1 / 60);
+      final bx2 = b.debugInsectXs()[0];
+      final iy2 = b.debugInsectYs()[0];
+      b.hx = bx2;
+      b.hy = iy2 + 14;
+      b.vy = 0;
+      for (var i = 0; i < 20; i++) {
+        b.update(1 / 60);
+      }
+      // ignore: avoid_print
+      print('LEVEL kind=$kind killed=${b.killed.contains(0)} '
+          'dead=${b.dead} lives=${b.lives}');
+      expect(b.killed.contains(0), isFalse,
+          reason: 'kind $kind died from him being level with it');
     }
   });
-
   test('walking into a bug still costs him a life', () {
     final g = fresh();
     final bx = g.debugInsectXs()[0];
@@ -84,10 +92,11 @@ void main() {
     expect(g.invuln, greaterThan(0), reason: 'no flash and no grace on return');
   });
 
-  test('the half he touches decides the way he walks', () {
+  test('the thumb is a stick: drag left or right and he walks that way', () {
     final g = fresh();
-    // a thumb on the left half: he walks left, from the frame it is held
-    g.onPointer({1: const Offset(160, 300)}, true);
+    // put the thumb down anywhere, then drag it left by a full tilt
+    g.onPointer({1: const Offset(500, 300)}, true);
+    g.onPointer({1: const Offset(442, 300)}, true);
     for (var i = 0; i < 6; i++) {
       g.update(1 / 60);
     }
@@ -96,8 +105,10 @@ void main() {
     expect(g.analog, -1);
     expect(g.vx, lessThan(-120));
     g.onPointer({}, false);
-    // and the right half turns him round
-    g.onPointer({2: const Offset(1000, 300)}, true);
+    // and a drag the other way turns him round
+    g.onPointer({}, false);
+    g.onPointer({2: const Offset(500, 300)}, true);
+    g.onPointer({2: const Offset(558, 300)}, true);
     for (var i = 0; i < 12; i++) {
       g.update(1 / 60);
     }
@@ -221,7 +232,9 @@ void main() {
     g.level.insectKind.clear();
     final x0 = g.hx;
     var far = x0;
-    g.onPointer({1: const Offset(1100, 400)}, true);
+    // down, then dragged right to a full tilt, and held there
+    g.onPointer({1: const Offset(500, 400)}, true);
+    g.onPointer({1: const Offset(560, 400)}, true);
     for (var i = 0; i < 180; i++) {
       g.update(1 / 60);
       if (g.hx > far) far = g.hx;

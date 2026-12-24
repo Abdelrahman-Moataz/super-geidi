@@ -3669,7 +3669,7 @@ class _Spark {
 
 /// Which card shape the shop draws: 0 the current one, 1 the collectible card,
 /// 2 the player card. The two new shapes are on trial until he picks one.
-int shopCardStyle = 0;
+int shopCardStyle = 1;
 
 class GeidiGame extends FlameGame {
   late Level level;
@@ -4311,7 +4311,8 @@ class GeidiGame extends FlameGame {
 
   // how long a thumb rests before it counts as a walk, and how far it has to
   // slide to count at once
-  static const double _holdWalk = 0.07;
+  // how far he drags for full speed, in logical pixels
+  static const double _fullTilt = 58.0;
   static const double _slideWalk = 9.0;
   static const double _swipeUp = 34.0;
   static const double _tapLen = 0.28;
@@ -4544,11 +4545,14 @@ class GeidiGame extends FlameGame {
       analog = 0;
       return;
     }
-    if (!touchSlid && touchHeld < _holdWalk) {
-      analog = 0;
-      return;
-    }
-    analog = touchPos.dx < sz.width * 0.5 ? -1.0 : 1.0;
+    // The thumb is a stick that works anywhere on the screen: the distance he
+    // has dragged from where he first put it is the speed, and the side he
+    // dragged to is the way he faces. Half a screen was a button; this is a
+    // stick, so a small nudge is a slow walk and a long drag is a run.
+    final dx = touchPos.dx - touchStart.dx;
+    var a = (dx / _fullTilt).clamp(-1.0, 1.0);
+    if (a.abs() < 0.16) a = 0; // a resting thumb does not creep
+    analog = a;
   }
 
   // He comes back two steps behind where he fell, with a moment of grace and
@@ -4990,7 +4994,7 @@ class GeidiGame extends FlameGame {
 
     // one pace, and a brisk one: an old Flash game did not ask him to hold a
     // run button, it just moved
-    final speed = 330.0 * me.speedMul * (honey ? 1.25 : 1.0);
+    final speed = 315.0 * me.speedMul * (honey ? 1.25 : 1.0);
     if (_autoWalk) {
       right = true;
       // hop continuously so the capture clears the canals instead of falling in
@@ -5701,10 +5705,19 @@ class GeidiGame extends FlameGame {
       // middle, or on its lower half while it is mid-hop, or the frame after a
       // fast fall crossed it. Only a hit from the side, at its own height or
       // below, is a hit.
-      final stomp = (hx - ix).abs() < 52 &&
-          (hy <= iy + 2 ||
-              prevHy <= iy + 8 ||
-              (fallVy > 0 && hy <= iy + 16));
+      // A stomp is a real fall onto the bug: he has to be coming DOWN and his
+      // feet have to be at or above the bug's middle. The old rule also took
+      // any frame where his feet were within 16 px of the bug's line while the
+      // gravity of that frame counted as falling, which on a bug that sits on
+      // the ground line is every frame he walks past it: bugs died from him
+      // getting close, with nothing pressed.
+      // measured against the TOP of the bug, not its middle: a bug standing
+      // on the ground has its middle about 18 px up, and a rule phrased around
+      // the middle puts a walking hero within a couple of pixels of a stomp
+      final bugTop = iy - 13;
+      final stomp = (hx - ix).abs() < 44 &&
+          (hy <= bugTop + 8 ||
+              (fallVy > 100 && prevHy <= bugTop + 16));
       // a side hit only counts when his body really overlaps the bug, not when
       // he passes inside a circle drawn round its middle
       final bodyHit = (hx - ix).abs() < 28 && hy > iy - 14 && hy - 76 < iy + 14;
