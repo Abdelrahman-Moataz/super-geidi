@@ -1395,6 +1395,8 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
   // line underneath. The old card put a badge on top of the art and squeezed
   // him into a 106 px box beside three lines of text.
   Widget _shopCard(int i) {
+    if (shopCardStyle == 1) return cardCollectible(i);
+    if (shopCardStyle == 2) return cardPlayer(i);
     final spec = cast[i];
     final selected = game.charIndex == i;
     final owned = game.owns(i);
@@ -1481,6 +1483,225 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
               ],
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  /// Two card shapes, both as a card rather than a list row, so the shelf
+  /// reads as something to collect. Neither is shipped until he picks one.
+  static Color _tierInk(int price) => price >= 400
+      ? const Color(0xFFE0B24A)
+      : price >= 130
+          ? const Color(0xFFC8CDD6)
+          : const Color(0xFFB08050);
+
+  Widget cardCollectible(int i) {
+    final spec = cast[i];
+    final selected = game.charIndex == i;
+    final owned = game.owns(i);
+    final afford = game.straw >= spec.price;
+    final ink = _tierInk(spec.price);
+    return GestureDetector(
+      onTap: () {
+        game.buy(i);
+        setState(() {});
+      },
+      child: Container(
+        width: 196,
+        height: 232,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(color: selected ? const Color(0xFF6FBF63) : ink, width: selected ? 3 : 2),
+          gradient: const LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Color(0xFF23201A), Color(0xFF14110D)],
+          ),
+        ),
+        padding: const EdgeInsets.all(6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            // the portrait: he fills it, with a warm glow behind him
+            SizedBox(
+              height: 178,
+              child: Container(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(13),
+                  gradient: RadialGradient(
+                    center: const Alignment(0, 0.35),
+                    radius: 0.95,
+                    colors: [ink.withValues(alpha: 0.30), const Color(0xFF0E0C09)],
+                  ),
+                ),
+                child: Stack(
+                  children: [
+                    Positioned.fill(
+                      child: CustomPaint(painter: CharThumb(spec: spec, big: true)),
+                    ),
+                    // the name banner across the bottom of the art
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(vertical: 5),
+                        decoration: BoxDecoration(
+                          color: const Color(0xCC0B0A08),
+                          borderRadius: const BorderRadius.vertical(
+                              bottom: Radius.circular(13)),
+                          border: Border(top: BorderSide(color: ink, width: 1.5)),
+                        ),
+                        child: Text(spec.name,
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(
+                                fontFamily: 'Cairo',
+                                fontSize: 16,
+                                color: Color(0xFFFFF3D2),
+                                fontWeight: FontWeight.w700)),
+                      ),
+                    ),
+                    if (selected)
+                      Positioned(
+                        top: 6,
+                        right: 6,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                          decoration: BoxDecoration(
+                              color: const Color(0xFF3E6B3A),
+                              borderRadius: BorderRadius.circular(8)),
+                          child: const Text('مختار',
+                              style: TextStyle(
+                                  fontFamily: 'Cairo',
+                                  fontSize: 11,
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w700)),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                _chip(owned ? 'معاك' : '${spec.price} قش',
+                    owned ? const Color(0xFF2F6B34) : (afford ? const Color(0xFF4A3A1C) : const Color(0xFF26221B)),
+                    owned ? const Color(0xFFB8E0B2) : (afford ? const Color(0xFFFFE7A8) : const Color(0xFF6E6553))),
+                const SizedBox(width: 6),
+                _chip(weaponName(spec.weapon), const Color(0xFF2A2318), const Color(0xFFC8BC9E)),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _chip(String text, Color bg, Color ink) => Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+        decoration:
+            BoxDecoration(color: bg, borderRadius: BorderRadius.circular(7)),
+        child: Text(text,
+            style: TextStyle(
+                fontFamily: 'Cairo',
+                fontSize: 12,
+                color: ink,
+                fontWeight: FontWeight.w700)),
+      );
+
+  Widget cardPlayer(int i) {
+    final spec = cast[i];
+    final selected = game.charIndex == i;
+    final owned = game.owns(i);
+    final afford = game.straw >= spec.price;
+    final ink = _tierInk(spec.price);
+    return GestureDetector(
+      onTap: () {
+        game.buy(i);
+        setState(() {});
+      },
+      child: Container(
+        width: 330,
+        height: 168,
+        decoration: BoxDecoration(
+          color: const Color(0xFF171410),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: selected ? const Color(0xFF6FBF63) : const Color(0xFF2E2820), width: selected ? 3 : 1),
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(12),
+          child: Row(
+            children: [
+              // the art half, with a hard edge against the text half
+              SizedBox(
+                width: 124,
+                height: double.infinity,
+                child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: RadialGradient(
+                    center: const Alignment(0, 0.3),
+                    radius: 0.9,
+                    colors: [ink.withValues(alpha: 0.35), const Color(0xFF0E0C09)],
+                  ),
+                  border: Border(right: BorderSide(color: ink, width: 3)),
+                ),
+                child: CustomPaint(painter: CharThumb(spec: spec, big: true)),
+              )),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(spec.name,
+                                style: const TextStyle(
+                                    fontFamily: 'Cairo',
+                                    fontSize: 18,
+                                    color: Color(0xFFFFF3D2),
+                                    fontWeight: FontWeight.w700)),
+                          ),
+                          if (selected)
+                            const Text('مختار',
+                                style: TextStyle(
+                                    fontFamily: 'Cairo',
+                                    fontSize: 12,
+                                    color: Color(0xFF9FE39A),
+                                    fontWeight: FontWeight.w700)),
+                        ],
+                      ),
+                      Text(spec.trait,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                              fontFamily: 'Cairo',
+                              fontSize: 11.5,
+                              color: Color(0xFF8A7F6B))),
+                      const Spacer(),
+                      Row(
+                        children: [
+                          Text(weaponName(spec.weapon),
+                              style: const TextStyle(
+                                  fontFamily: 'Cairo',
+                                  fontSize: 12.5,
+                                  color: Color(0xFFC8BC9E))),
+                          const Spacer(),
+                          _chip(owned ? 'معاك' : '${spec.price} قش',
+                              owned ? const Color(0xFF2F6B34) : (afford ? const Color(0xFF4A3A1C) : const Color(0xFF26221B)),
+                              owned ? const Color(0xFFB8E0B2) : (afford ? const Color(0xFFFFE7A8) : const Color(0xFF6E6553))),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -3269,6 +3490,10 @@ class _Spark {
       : maxLife = life;
 }
 
+/// Which card shape the shop draws: 0 the current one, 1 the collectible card,
+/// 2 the player card. The two new shapes are on trial until he picks one.
+int shopCardStyle = 0;
+
 class GeidiGame extends FlameGame {
   late Level level;
   int levelIndex = 0;
@@ -3898,6 +4123,10 @@ class GeidiGame extends FlameGame {
   double propOut = 0; // seconds left in the throw, 0 means it is in his hand
   double propX = 0, propY = 0, propVx = 0, propVy = 0;
   bool propBack = false;
+  // where the prop has just been, so the eye can follow it: a short trail that
+  // fades, and on the way home a warmer one, so the return reads as the prop
+  // coming back to him rather than as another throw
+  final List<List<double>> propTrail = [];
 
   // how long a thumb rests before it counts as a walk, and how far it has to
   // slide to count at once
@@ -4011,6 +4240,8 @@ class GeidiGame extends FlameGame {
     propVx = (facingRight ? 1 : -1) * 520.0;
     propVy = -110.0;
     swingCd = 0.5;
+    propTrail.clear();
+    _dust(hx + (facingRight ? 10 : -10), hy - 4, 200); // his feet kick up dust
     _play('hoe', 0.7);
     _say('voice_attack');
   }
@@ -4018,6 +4249,12 @@ class GeidiGame extends FlameGame {
   void _updateProp(double dt) {
     if (propOut <= 0) return;
     propOut -= dt;
+    propTrail.add([propX, propY, 0.0]);
+    for (final p in propTrail) {
+      p[2] += dt;
+    }
+    propTrail.removeWhere((p) => p[2] > 0.22);
+    if (propTrail.length > 14) propTrail.removeAt(0);
     if (!propBack) {
       propX += propVx * dt;
       propY += propVy * dt;
@@ -6050,6 +6287,21 @@ class GeidiGame extends FlameGame {
 
     // the thrown prop, spinning as it goes and coming back
     if (propOut > 0) {
+      // the trail, oldest and faintest first. Warm gold on the way back, so the
+      // return leg looks different from the throw.
+      for (var k = 0; k < propTrail.length; k++) {
+        final tp = propTrail[k];
+        final fade = (1.0 - tp[2] / 0.22).clamp(0.0, 1.0);
+        if (fade <= 0.02) continue;
+        c.drawCircle(
+            Offset(tp[0], tp[1]),
+            10.0 * fade + 3.0,
+            Paint()
+              ..color = (propBack
+                      ? const Color(0xFFFFE7A8)
+                      : const Color(0xFFF2E6C8))
+                  .withValues(alpha: 0.34 * fade));
+      }
       c.save();
       c.translate(propX, propY);
       c.rotate(t * 13 * (facingRight ? 1 : -1));

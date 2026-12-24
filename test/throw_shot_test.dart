@@ -2,10 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:supergeidi_flame/main.dart' as app;
 
-// One frame of the throw, at gameplay size, so the prop in the air can be
-// looked at rather than only measured.
+// Three frames of the throw at gameplay size: the prop in flight, the hit, and
+// the prop arriving back. The throw is started through the same flag the double
+// tap sets, so the frames show what a player sees.
 void main() {
-  testWidgets('a frame of the throw', (tester) async {
+  testWidgets('three frames of the throw', (tester) async {
     tester.view.physicalSize = const Size(844, 390);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
@@ -23,30 +24,49 @@ void main() {
     final g = st.game as app.GeidiGame;
     g.demo = false;
     g.demoRequested = false;
-    final bugX = g.debugInsectXs()[0];
-    g.hx = bugX - 150;
+    final bugs = g.debugInsectXs();
+    final bugX = bugs.length > 1 ? bugs[1] : bugs[0];
+    g.hx = bugX + 150;
+    // face right: a thumb on the right half is what does it in play, and the
+    // field is set here so the capture does not depend on a touch that the
+    // harness clears every frame
+    g.facingRight = false;
     await tester.pump(const Duration(milliseconds: 16));
-    // walk right first, so he throws the way he is facing
-    g.analog = 1.0;
+
+    g.strikeTap = true;
     for (var i = 0; i < 8; i++) {
       await tester.pump(const Duration(milliseconds: 16));
     }
-    g.analog = 0;
-    // the double tap a player makes
-    final size = tester.getSize(find.byType(app.GamePage));
-    final o = Offset(size.width * 0.7, size.height * 0.7);
-    await tester.tapAt(o);
-    await tester.pump(const Duration(milliseconds: 60));
-    await tester.tapAt(o);
-    for (var i = 0; i < 22; i++) {
+    // ignore: avoid_print
+    print('FLIGHT out=${g.propOut.toStringAsFixed(2)} '
+        'prop=(${g.propX.toStringAsFixed(0)},${g.propY.toStringAsFixed(0)}) '
+        'hx=${g.hx.toStringAsFixed(0)} facing=${g.facingRight}');
+    await expectLater(
+        find.byType(MaterialApp), matchesGoldenFile('shots/throw_flight.png'));
+
+    // the hit
+    for (var i = 0; i < 30 && g.killed.isEmpty; i++) {
       await tester.pump(const Duration(milliseconds: 16));
     }
     // ignore: avoid_print
-    print('SHOT out=${g.propOut.toStringAsFixed(2)} '
+    print('HIT hx=${g.hx.toStringAsFixed(0)} hy=${g.hy.toStringAsFixed(0)} cam=${g.camX.toStringAsFixed(0)} dead=${g.dead} '
+        'kills=${g.killed.length} '
         'prop=(${g.propX.toStringAsFixed(0)},${g.propY.toStringAsFixed(0)}) '
-        'kills=${g.killed.length} hx=${g.hx.toStringAsFixed(0)} hy=${g.hy.toStringAsFixed(0)} cam=${g.camX.toStringAsFixed(0)}');
+        'bug=${g.debugInsectXs()[0].toStringAsFixed(0)}');
     await expectLater(
-        find.byType(MaterialApp), matchesGoldenFile('shots/throw_frame.png'));
+        find.byType(MaterialApp), matchesGoldenFile('shots/throw_hit.png'));
+
+    // the return arriving
+    for (var i = 0; i < 200 && g.propOut > 0.6; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    // ignore: avoid_print
+    print('RETURN out=${g.propOut.toStringAsFixed(2)} '
+        'prop=(${g.propX.toStringAsFixed(0)},${g.propY.toStringAsFixed(0)}) '
+        'back=${g.propBack}');
+    await expectLater(
+        find.byType(MaterialApp), matchesGoldenFile('shots/throw_return.png'));
+
     await tester.pumpWidget(const SizedBox());
     for (var i = 0; i < 3; i++) {
       await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
