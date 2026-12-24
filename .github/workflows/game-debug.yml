@@ -49,9 +49,7 @@ jobs:
 
       - name: Build the debug APK
         run: |
-          flutter build apk --debug \
-            --build-name 1.0.51 \
-            --build-number 52
+          flutter build apk --debug
 
       - name: Re-sign it with the release keystore
         env:
