@@ -4911,7 +4911,13 @@ class GeidiGame extends FlameGame {
                 ? bossY - 46.0
                 : (level.bossKind == 4 ? groundY - 104.0 : groundY - 92.0)));
     final floor = level.bossKind == 3 ? bossY + 52.0 : groundY + 12;
-    if ((hx - bossX).abs() < reach && hy > top - 44 && hy < floor) {
+    // the 44 px of grace above its head is for a boss he lands on: his feet
+    // count as on it even a little above. The lizard king is 104 px tall and
+    // the only way past its charge is over it, and his jump reaches 163 px -
+    // with the grace the band came to 148 px, so the jump he is meant to make
+    // did not clear it and the fight's one answer did not work
+    final grace = level.bossKind == 4 ? 0.0 : 44.0;
+    if ((hx - bossX).abs() < reach && hy > top - grace && hy < floor) {
       final fromAbove = fallVy > 60 && prevHy <= top + 20;
       final open = bossOpen;
       if (fromAbove) {
@@ -4933,7 +4939,11 @@ class GeidiGame extends FlameGame {
         } else if (invuln <= 0) {
           _hurt();
         }
-      } else if (invuln <= 0) {
+      } else if (!open && invuln <= 0) {
+        // standing next to it while it is spent and quiet costs nothing: the
+        // quiet beat is the moment the fight hands him, and a swing has a
+        // cooldown shorter than the walk in, so a thumb that reached it one
+        // frame late used to lose a heart for arriving at the right time
         _hurt();
       }
     }
@@ -5255,8 +5265,14 @@ class GeidiGame extends FlameGame {
       final sag = age == null
           ? 0.0
           : 8.0 * ((t - age) / _plankGive).clamp(0.0, 1.0);
-      if (hy <= py + 12 + sag &&
-          hy - vy * dt >= py - 6 + sag &&
+      // the catch window is measured against the plank he is arriving at, not
+      // against how far he already fell: a plank that gives way under him drags
+      // him down a few pixels a frame, and the old "he was above the surface
+      // last frame" test stopped matching after 6 px of that fall, so a plank
+      // giving way took him into the canal even with the next one right there
+      final prevHy = hy - vy * dt;
+      if (hy >= py - 12 + sag &&
+          prevHy <= py + 12 + sag &&
           hx + 15 > px - pw / 2 &&
           hx - 15 < px + pw / 2 &&
           vy >= 0) {
@@ -5427,8 +5443,13 @@ class GeidiGame extends FlameGame {
             _play('stomp');
           }
         }
-        // walking into a moving shell hurts him
+        // a shell that is coming at him hurts him. One that is running away
+        // from him does not: kicking a shell used to cost a heart, because the
+        // kick and the hit were decided in the same frame, so the reward for
+        // walking into a still shell was the same as being hit by a flying one
+        final comingAtHim = (sh.x - hx) * sh.vx < 0;
         if (invuln <= 0 &&
+            comingAtHim &&
             (hx - sh.x).abs() < 30 &&
             (hy - sh.y).abs() < 66) {
           _hurt();
@@ -5842,6 +5863,24 @@ class GeidiGame extends FlameGame {
       if (sp.kind == 2 && sp.y > groundY + 34) sp.life = 0;
     }
     sparks.removeWhere((sp) => sp.life <= 0);
+
+    // the fight is an arena: while the boss is standing, the far side of its
+    // stretch of ground is as far as he can go. He could walk straight past her
+    // during the few seconds she takes to break out of the ground, reach the
+    // end wall and be stuck there with the fight behind him - nothing left to
+    // do and no way forward. The wall is only there while she is alive, and it
+    // says why when he leans on it.
+    if (level.boss && !bossDown && bossArose) {
+      final wall = level.bossMax + 8;
+      if (hx > wall) {
+        hx = wall;
+        if (vx > 0) vx = 0;
+        if (_bossHintT <= 0) {
+          _bossHint = level.bossKind == 1 ? 'لازم تسكتها الأول' : 'لازم تقتله الأول';
+          _bossHintT = 1.2;
+        }
+      }
+    }
 
     _updateCamera(dt);
   }
