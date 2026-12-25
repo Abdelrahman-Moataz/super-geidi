@@ -6034,6 +6034,10 @@ class GeidiGame extends FlameGame {
     stopAllAudio();
     levelIndex = index.clamp(0, fieldLevelCount - 1);
     level = buildLevel(levelIndex, land);
+    // a restart or a respawn builds a fresh level, so the boss has to go back
+    // to its start too: without this the fight kept the old boss position and
+    // phase, and dying on a boss came back to a fight that was already broken
+    _resetBoss();
     hx = at ?? 120;
     hy = groundY;
     lastSafeX = hx;
