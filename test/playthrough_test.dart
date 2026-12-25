@@ -50,9 +50,8 @@ void main() {
           if (g.killed.contains(b)) continue;
           final bx = g.level.insects[b].dx + (g.insOff[b] ?? 0.0);
           final by = g.level.insects[b].dy - (g.insLift[b] ?? 0.0);
-          if ((bx - g.hx).abs() < 78 && (by - g.hy).abs() < 90) {
+          if ((bx - g.hx).abs() < 90 && (by - g.hy).abs() < 110) {
             g.strikeTap = true;
-            g.facingRight = bx > g.hx;
           }
         }
         // a boss: hit it when it is open, and keep away when it is not
