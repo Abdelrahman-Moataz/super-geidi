@@ -28,11 +28,14 @@ void main() {
         // hold right
         g.analog = 1.0;
         g.touchPos = const Offset(458, 300);
-        // jump what is in front of him
+        // jump what is in front of him. A canal that has planks laid across it
+        // is walked, not jumped: the planks are the floor.
         final ahead = g.hx + 40;
         var jump = false;
         for (final w in g.level.water) {
-          if (ahead > w[0] - 30 && g.hx < w[1] - 10) jump = true;
+          final planked = g.level.planks.any((p) =>
+              p[0] - p[2] / 2 < w[0] + 40 && p[0] + p[2] / 2 > w[1] - 40);
+          if (!planked && ahead > w[0] - 30 && g.hx < w[1] - 10) jump = true;
         }
         for (final f in g.level.fires) {
           if (ahead > f[0] - 20 && g.hx < f[0] + f[1]) jump = true;
@@ -40,14 +43,23 @@ void main() {
         for (final s in g.level.sink) {
           if (ahead > s[0] - 30 && g.hx < s[1]) jump = true;
         }
-        for (final p in g.level.planks) {
-          if (ahead > p[0] - 30 && g.hx < p[0] + p[2]) jump = true;
-        }
-        // a bug in the way: swing at it
+
+        // a bug in the way: swing at it as soon as it is in reach, and again
+        // while it is closing, because one swing has a cooldown
         for (var b = 0; b < g.level.insects.length; b++) {
           if (g.killed.contains(b)) continue;
           final bx = g.level.insects[b].dx + (g.insOff[b] ?? 0.0);
-          if ((bx - g.hx).abs() < 46) g.strikeTap = true;
+          final by = g.level.insects[b].dy - (g.insLift[b] ?? 0.0);
+          if ((bx - g.hx).abs() < 78 && (by - g.hy).abs() < 90) {
+            g.strikeTap = true;
+            g.facingRight = bx > g.hx;
+          }
+        }
+        // a boss: hit it when it is open, and keep away when it is not
+        if (g.level.boss) {
+          final open = g.bossPhase == (g.level.bossKind == 1 ? 1 : 3);
+          if (open && (g.bossX - g.hx).abs() < 110) g.strikeTap = true;
+          if (!open && (g.bossX - g.hx).abs() < 70) g.analog = -1.0;
         }
         if (jump && g.onGround) g.jumpTap = true;
         g.update(1 / 60);
