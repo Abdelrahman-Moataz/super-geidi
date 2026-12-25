@@ -2639,7 +2639,7 @@ const int fieldLevelCount = 20;
 int _bugCount(int n, int land) {
   final mix = _insectMix(n, land);
   final single = mix.toSet().length == 1;
-  final want = 4 + (n * 12) ~/ 20 + (land == 1 ? 1 : 0);
+  final want = 5 + (n * 13) ~/ 20 + (land == 1 ? 1 : 0);
   final base = math.min(math.max(mix.length, want), single ? 4 : 12);
   if (n <= 0) return base;
   // the step from the level before is part of the count, so the climb is
@@ -2675,14 +2675,18 @@ List<int> _insectMix(int n, int land) {
 void _generatedLayout(Level lv) {
   final n = (lv.index - 3).clamp(0, fieldLevelCount - 4); // 0..16
   final rnd = math.Random(lv.land * 977 + lv.index * 131);
-  final len = 2300.0 + n * 55.0;
+  // a run of a generated level was 2.3k to 3.2k px, about 7 to 10 seconds of
+  // holding right with nothing in the way. It is now 2.9k to 4.05k, a quarter
+  // longer, and the land's own content is spread across the extra ground
+  // rather than the ground being stretched empty.
+  final len = 2900.0 + n * 72.0;
   lv.endX = len;
 
   // Only the field and the canal break the floor. The yard, the grove and the
   // desert keep one long floor and put their danger on top of it, which is
   // what those three levels are about.
   if (lv.land <= 1) {
-    final gaps = 2 + (n / 4).floor();
+    final gaps = 3 + (n / 4).floor();
     final gapW = (lv.land == 1 ? 118.0 : 86.0) + n * 1.2;
     final segLen = (len + 1150.0 - gaps * gapW) / (gaps + 1);
     var x = -1150.0;
@@ -2740,7 +2744,7 @@ void _generatedLayout(Level lv) {
   final room = g0[1] - hz0;
   switch (lv.land) {
     case 2: // الجرن: straw fires on the floor
-      final fires = 2 + (n / 3).floor();
+      final fires = 3 + (n / 3).floor();
       for (var i = 0; i < fires; i++) {
         lv.fires.add([
           hz0 + 120 + (room - 400) * (i + 0.5) / fires,
@@ -2750,7 +2754,7 @@ void _generatedLayout(Level lv) {
       }
       break;
     case 3: // النخل: date clusters coming down out of the fronds
-      final drops = 3 + (n / 2).floor();
+      final drops = 4 + (n / 2).floor();
       for (var i = 0; i < drops; i++) {
         lv.drops.add([
           hz0 + 120 + (room - 400) * (i + 0.5) / drops,
@@ -2759,7 +2763,7 @@ void _generatedLayout(Level lv) {
       }
       break;
     case 4: // الصحراوي: soft sand that pulls him under if he stops in it
-      final patches = 2 + (n / 3).floor();
+      final patches = 3 + (n / 3).floor();
       for (var i = 0; i < patches; i++) {
         final sx = hz0 + 160 + (room - 520) * (i + 0.5) / patches;
         lv.sink.add([sx, sx + 110.0 + n * 2.0]);
