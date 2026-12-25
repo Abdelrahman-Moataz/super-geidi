@@ -4320,6 +4320,8 @@ class GeidiGame extends FlameGame {
   double demoT = 0;
   String demoHint = '';
   double demoHintT = 0;
+  String _bossHint = '';
+  double _bossHintT = 0;
   int demoPhase = 0; // 0 left, 1 right, 2 swipe up, 3 double tap
   double demoPhaseT = 0;
   bool demoJumped = false;
@@ -4913,14 +4915,17 @@ class GeidiGame extends FlameGame {
       final fromAbove = fallVy > 60 && prevHy <= top + 20;
       final open = bossOpen;
       if (fromAbove) {
+        // Coming down on a boss's head is the move everyone tries first, so it
+        // must never be the move that kills you: he bounces either way, and it
+        // only counts when the fight says the boss is open. Landing on a
+        // calling نداهة used to cost a heart, which taught the wrong thing.
+        vy = -420;
+        onGround = false;
         if (open) {
           _hitBoss();
-          vy = -420;
-          onGround = false;
-        } else if (invuln <= 0) {
-          _hurt();
-          vy = -300;
-          onGround = false;
+        } else {
+          _bossHint = level.bossKind == 1 ? 'مش وقته — استنى لما تسكت' : 'مش وقته';
+          _bossHintT = 1.2;
         }
       } else if (swing > 0.05) {
         if (open) {
@@ -5022,6 +5027,7 @@ class GeidiGame extends FlameGame {
     if (!demo) _applyTouch(size.toSize());
     if (swingCd > 0) swingCd -= dt;
     if (swing > 0) swing -= dt;
+    if (_bossHintT > 0) _bossHintT = math.max(0.0, _bossHintT - dt);
     if (shake > 0) shake -= dt;
     if (shoutCd > 0) shoutCd -= dt;
     if (splashCd > 0) splashCd -= dt;
@@ -9596,6 +9602,17 @@ class GeidiGame extends FlameGame {
             align: TextAlign.center,
             maxWidth: 420);
       }
+    }
+
+    if (_bossHintT > 0 && _bossHint.isNotEmpty) {
+      final r = RRect.fromRectAndRadius(
+          Rect.fromCenter(
+              center: Offset(sz.width / 2, gr.top + 26), width: 300, height: 30),
+          const Radius.circular(15));
+      c.drawRRect(r, Paint()..color = const Color(0xCC1E1B16));
+      _text(c, _bossHint, Offset(sz.width / 2, gr.top + 26), 14,
+          const Color(0xFFFFC24A),
+          align: TextAlign.center, weight: FontWeight.w700, maxWidth: 280);
     }
 
     if (demo && demoHint.isNotEmpty) {
