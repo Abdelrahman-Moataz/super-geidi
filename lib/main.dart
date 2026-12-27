@@ -3831,6 +3831,16 @@ class GeidiGame extends FlameGame {
   double _viewW = 1280;
   static const double _bandW = 2560;
   bool finished = false;
+  // ---- the pole at the end of a level
+  // He runs to it, takes it with both hands, slides down it and drops into the
+  // hole at its foot. The card waits for the drop: a level should end with
+  // something he did, not with the screen cutting away from him.
+  // 0 playing, 1 running to the pole, 2 the grip, 3 down the pole, 4 into the
+  // hole, 5 done (the card is up)
+  int endPhase = 0;
+  double endT = 0;
+  double endFromY = 0;
+  double endToY = 0;
   bool dead = false; // he is down: nothing moves and the level cannot be passed
   double dieAt = -1; // verification hook: die this many seconds into the level
   double abPulse = 0; // the HUD ability chip flashes when the ability fires
@@ -5007,6 +5017,12 @@ class GeidiGame extends FlameGame {
       }
       return;
     }
+    if (endPhase > 0) {
+      // the level is over but he is still finishing it: nothing else moves
+      _updateEnd(dt);
+      _updateCamera(dt);
+      return;
+    }
     if (dead) {
       // he is down: the level stops where it is for a short beat, then carries
       // on by itself. He never has to tap to keep playing.
@@ -5838,22 +5854,9 @@ class GeidiGame extends FlameGame {
 
     // flag: the land's boss stands in front of it, so the level is not over
     // while it is still up
-    if (!dead && hx > level.flagX - 20 && (!level.boss || bossDown)) {
-      finished = true;
-      banner = 'عدينا!';
-      Save.write(
-          straw: straw,
-          owned: ownedMask,
-          charIndex: charIndex,
-          done: land == 0 ? Save.doneMask | (1 << levelIndex) : null,
-          done2: land == 1 ? Save.done2Mask | (1 << levelIndex) : null,
-          done3: land == 2 ? Save.done3Mask | (1 << levelIndex) : null,
-          done4: land == 3 ? Save.done4Mask | (1 << levelIndex) : null,
-          done5: land == 4 ? Save.done5Mask | (1 << levelIndex) : null);
-      Save.flush();
-      bannerT = 0;
-      _play('win');
-      _say('voice_win');
+    if (!dead && endPhase == 0 && hx > level.flagX - 20 && (!level.boss || bossDown)) {
+      _startEnd();
+      return;
     }
     for (final h in hitFx) {
       h[2] += dt;
@@ -5887,6 +5890,79 @@ class GeidiGame extends FlameGame {
     }
 
     _updateCamera(dt);
+  }
+
+  // ------------------------------------------------------- the end of a level
+  void _startEnd() {
+    endPhase = 1;
+    endT = 0;
+    analog = 0;
+    vx = 0;
+    stickKnob = Offset.zero;
+    facingRight = true;
+    _play('win');
+    _say('voice_win');
+  }
+
+  void _updateEnd(double dt) {
+    endT += dt;
+    switch (endPhase) {
+      case 1: // run the last step to the pole and stop against it
+        facingRight = true;
+        vx = 240;
+        if (hx < level.flagX - 1.0) {
+          hx = math.min(level.flagX, hx + 240.0 * dt);
+        } else {
+          hx = level.flagX;
+          vx = 0;
+          endPhase = 2;
+          endT = 0;
+        }
+        break;
+      case 2: // both hands on it, the beat before he lets himself down
+        vx = 0;
+        if (endT > 0.16) {
+          endPhase = 3;
+          endT = 0;
+          endFromY = hy;
+          endToY = groundY + 78.0;
+        }
+        break;
+      case 3: // down the pole: slow at first, then it takes him
+        vx = 0;
+        final k = (endT / 0.55).clamp(0.0, 1.0);
+        hy = endFromY + (endToY - endFromY) * (k * k);
+        if (k >= 1) {
+          endPhase = 4;
+          endT = 0;
+        }
+        break;
+      case 4: // the last of him drops out of sight
+        final k = (endT / 0.22).clamp(0.0, 1.0);
+        hy = endToY + 30.0 * k;
+        if (k >= 1) {
+          endPhase = 5;
+          _finishLevel();
+        }
+        break;
+    }
+  }
+
+  void _finishLevel() {
+    finished = true;
+    banner = 'عدينا!';
+    bannerT = 0;
+    _play('hoe', 0.2);
+    Save.write(
+      straw: straw,
+      owned: ownedMask,
+      charIndex: charIndex,
+      done: land == 0 ? Save.doneMask | (1 << levelIndex) : null,
+      done2: land == 1 ? Save.done2Mask | (1 << levelIndex) : null,
+      done3: land == 2 ? Save.done3Mask | (1 << levelIndex) : null,
+      done4: land == 3 ? Save.done4Mask | (1 << levelIndex) : null,
+      done5: land == 4 ? Save.done5Mask | (1 << levelIndex) : null);
+    Save.flush();
   }
 
   // ------------------------------------------------------------ camera
@@ -6114,6 +6190,8 @@ class GeidiGame extends FlameGame {
     final maxCam0 = math.max(0.0, level.endX + 40.0 - vw0);
     camX = vw0 > 0 ? (hx - vw0 * 0.38).clamp(0.0, maxCam0) : 0.0;
     finished = false;
+    endPhase = 0;
+    endT = 0;
     dead = false;
     banner = '';
     bannerT = 0;
@@ -6155,6 +6233,8 @@ class GeidiGame extends FlameGame {
     lastSafeX = 120;
     vy = 0;
     finished = false;
+    endPhase = 0;
+    endT = 0;
     banner = '';
     abPulse = 0;
   }
@@ -6934,6 +7014,42 @@ class GeidiGame extends FlameGame {
         ..close(),
       Paint()..color = const Color(0xFFD93636),
     );
+
+    // the hole at the foot of the pole, and the pole running down into it.
+    // It opens when he takes the pole, so the thing he is heading for is
+    // already on screen while he slides.
+    if (endPhase >= 2) {
+      final hx0 = level.flagX;
+      // it opens as he takes the pole, over the same beat as the grip
+      final open = endPhase == 2 ? (endT / 0.16).clamp(0.0, 1.0) : 1.0;
+      final deep = groundY - 4 + 104.0 * open;
+      // a pit dug in the earth: wider at the lip than at the bottom, so it has
+      // a shape and not a rectangle sitting on the grass
+      Path pit(double top, double bottom) => Path()
+        ..moveTo(hx0 - top, groundY - 4)
+        ..lineTo(hx0 + top, groundY - 4)
+        ..quadraticBezierTo(hx0 + bottom, deep - 26, hx0 + bottom * 0.62, deep)
+        ..lineTo(hx0 - bottom * 0.62, deep)
+        ..quadraticBezierTo(hx0 - bottom, deep - 26, hx0 - top, groundY - 4)
+        ..close();
+      c.drawPath(pit(44, 34), Paint()..color = const Color(0xFF0E0903));
+      // the far wall, a shade lighter: something to fall into
+      c.save();
+      c.clipPath(pit(44, 34));
+      c.drawRect(Rect.fromLTWH(hx0 - 6, groundY, 60, 120),
+          Paint()..color = const Color(0xFF221609));
+      c.restore();
+      // loose earth heaped round the lip
+      for (final sgn in [-1.0, 1.0]) {
+        c.drawOval(
+            Rect.fromCenter(
+                center: Offset(hx0 + sgn * 48, groundY + 1), width: 30, height: 13),
+            Paint()..color = const Color(0xFF7A5230));
+      }
+      // the pole runs down into it
+      c.drawRect(Rect.fromLTWH(hx0 - 4, groundY - 2, 8, 96 * open),
+          Paint()..color = const Color(0xFFD8D8D8));
+    }
 
     _drawHero(c);
 
@@ -9390,9 +9506,10 @@ class GeidiGame extends FlameGame {
         at: Offset(hx, hy),
         t: t,
         vx: vx,
-        onGround: onGround,
+        onGround: endPhase == 0 ? onGround : false,
         facingRight: facingRight,
         swing: swing,
+        climb: endPhase >= 2 && endPhase <= 4,
         style: 3);
 
   // The demonstration's finger: where the thumb goes, what it does, and one
@@ -10972,6 +11089,7 @@ void drawHeroStyle(
   double scale = 1,
   int style = 0,
   bool emptyHand = false,
+  bool climb = false,
 }) {
   if (style <= 2) {
     drawHeroReal(c,
@@ -11000,7 +11118,8 @@ void drawHeroStyle(
   }
   switch (style) {
     case 3:
-      _chibi(c, me, t, moving, phase, bob, swing, onGround, emptyHand: emptyHand);
+      _chibi(c, me, t, moving, phase, bob, swing, onGround,
+          emptyHand: emptyHand, climb: climb);
       break;
     case 4:
       _folk(c, me, t, moving, phase, bob);
@@ -11022,7 +11141,7 @@ void drawHeroStyle(
 // at level size the body carries almost nothing.
 void _chibi(Canvas c, CharSpec me, double t, bool moving, double phase, double bob,
     double swing, bool onGround,
-    {bool emptyHand = false}) {
+    {bool emptyHand = false, bool climb = false}) {
   final bh = me.hScale; // body height
   final bw = me.wScale; // body width
   final inkCol = const Color(0xFF2A1A10);
@@ -11128,6 +11247,13 @@ void _chibi(Canvas c, CharSpec me, double t, bool moving, double phase, double b
   // ---- arms: where the hands are depends on what he is holding
   final armW = 8.0 * bw;
   Offset handAt(bool back) {
+    // on the pole both hands are up on it, one above the other: the grip is
+    // what tells him he is holding something and not just falling past it
+    if (climb) {
+      // above the head, not across the face: the hand has to read as a hand
+      // on the pole, and the head is drawn over the sleeve
+      return Offset((back ? -2.0 : 6.0) * bw, (back ? -90.0 : -96.0) * bh + b);
+    }
     final sw = moving ? math.sin(phase + (back ? 0 : math.pi)) * 0.5 : 0.0;
     switch (me.carry) {
       case 2: // water jar, both hands in front
