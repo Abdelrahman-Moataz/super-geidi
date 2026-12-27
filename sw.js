@@ -9,7 +9,7 @@
 // installs it, and drops the previous cache. Navigations are network-first,
 // so a new deploy is picked up on the next load rather than being stuck on the
 // cached shell.
-const VERSION = '04255c35';
+const VERSION = '3be9d11a';
 const CACHE = 'supergeidi-' + VERSION;
 const SHELL = ['./', 'index.html', 'manifest.json', 'flutter_bootstrap.js'];
 
