@@ -45,7 +45,7 @@ void main() {
     expect(g.endPhase, greaterThan(0));
     // then one frame every 180 ms, which is a phone's eye on the move
     for (var i = 0; i < 6; i++) {
-      for (var f = 0; f < 11; f++) {
+      for (var f = 0; f < 12; f++) {
         g.update(1 / 60);
       }
       await tester.runAsync(() => shot('seq_$i'));

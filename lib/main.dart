@@ -5921,11 +5921,11 @@ class GeidiGame extends FlameGame {
         break;
       case 2: // both hands on it, the beat before he lets himself down
         vx = 0;
-        if (endT > 0.16) {
+        if (endT > 0.28) {
           endPhase = 3;
           endT = 0;
           endFromY = hy;
-          endToY = groundY + 78.0;
+          endToY = groundY + 70.0;
         }
         break;
       case 3: // down the pole: slow at first, then it takes him
@@ -5937,9 +5937,9 @@ class GeidiGame extends FlameGame {
           endT = 0;
         }
         break;
-      case 4: // the last of him drops out of sight
+      case 4: // the last of him settles onto the floor of it
         final k = (endT / 0.22).clamp(0.0, 1.0);
-        hy = endToY + 30.0 * k;
+        hy = endToY + 12.0 * k;
         if (k >= 1) {
           endPhase = 5;
           _finishLevel();
@@ -7021,33 +7021,81 @@ class GeidiGame extends FlameGame {
     if (endPhase >= 2) {
       final hx0 = level.flagX;
       // it opens as he takes the pole, over the same beat as the grip
-      final open = endPhase == 2 ? (endT / 0.16).clamp(0.0, 1.0) : 1.0;
-      final deep = groundY - 4 + 104.0 * open;
-      // a pit dug in the earth: wider at the lip than at the bottom, so it has
-      // a shape and not a rectangle sitting on the grass
-      Path pit(double top, double bottom) => Path()
-        ..moveTo(hx0 - top, groundY - 4)
-        ..lineTo(hx0 + top, groundY - 4)
-        ..quadraticBezierTo(hx0 + bottom, deep - 26, hx0 + bottom * 0.62, deep)
-        ..lineTo(hx0 - bottom * 0.62, deep)
-        ..quadraticBezierTo(hx0 - bottom, deep - 26, hx0 - top, groundY - 4)
+      final open = endPhase == 2 ? (endT / 0.28).clamp(0.0, 1.0) : 1.0;
+      // the pit stops above the grass that stands in front of the camera, so it
+      // keeps a floor instead of running off the bottom of the screen
+      final deep = groundY - 10 + 82.0 * open;
+      // the lip is broken earth, not a cut: the edge goes up and down where the
+      // ground gave way, which is what makes it read as dug and not as a void
+      final lip = <Offset>[
+        Offset(hx0 - 60, groundY + 3),
+        Offset(hx0 - 48, groundY - 12),
+        Offset(hx0 - 34, groundY - 1),
+        Offset(hx0 - 15, groundY - 16),
+        Offset(hx0 + 3, groundY - 4),
+        Offset(hx0 + 24, groundY - 15),
+        Offset(hx0 + 43, groundY - 2),
+        Offset(hx0 + 60, groundY + 3),
+      ];
+      Path alongLip(double dy) {
+        final q = Path()..moveTo(lip[0].dx, lip[0].dy + dy);
+        for (var i = 1; i < lip.length; i++) {
+          q.lineTo(lip[i].dx, lip[i].dy + dy);
+        }
+        return q;
+      }
+      final pit = alongLip(0)
+        ..quadraticBezierTo(hx0 + 42, deep - 18, hx0 + 26, deep)
+        ..lineTo(hx0 - 26, deep)
+        ..quadraticBezierTo(hx0 - 42, deep - 18, lip[0].dx, lip[0].dy)
         ..close();
-      c.drawPath(pit(44, 34), Paint()..color = const Color(0xFF0E0903));
-      // the far wall, a shade lighter: something to fall into
+      c.drawPath(pit, Paint()..color = const Color(0xFF0E0903));
       c.save();
-      c.clipPath(pit(44, 34));
-      c.drawRect(Rect.fromLTWH(hx0 - 6, groundY, 60, 120),
-          Paint()..color = const Color(0xFF221609));
+      c.clipPath(pit);
+      // the far wall, a shade lighter, and the floor catching the light: the
+      // pit has to have a bottom to fall into
+      c.drawRect(Rect.fromLTWH(hx0 - 10, groundY - 10, 62, deep - groundY + 24),
+          Paint()..color = const Color(0xFF231708));
+      c.drawOval(
+          Rect.fromCenter(center: Offset(hx0, deep - 5), width: 56, height: 18),
+          Paint()..color = const Color(0xFF4A3016));
+      // the cut face of the earth along the top: the thickness of the ground he
+      // broke through, drawn as a band and not a line
+      final face = alongLip(0)
+        ..lineTo(lip[7].dx, lip[7].dy + 7)
+        ..lineTo(lip[6].dx, lip[6].dy + 7)
+        ..lineTo(lip[5].dx, lip[5].dy + 7)
+        ..lineTo(lip[4].dx, lip[4].dy + 7)
+        ..lineTo(lip[3].dx, lip[3].dy + 7)
+        ..lineTo(lip[2].dx, lip[2].dy + 7)
+        ..lineTo(lip[1].dx, lip[1].dy + 7)
+        ..close();
+      c.drawPath(face, Paint()..color = const Color(0xFF8A5F39));
       c.restore();
-      // loose earth heaped round the lip
+      // loose earth heaped round the lip, and the tufts of grass it pushed up
       for (final sgn in [-1.0, 1.0]) {
         c.drawOval(
             Rect.fromCenter(
-                center: Offset(hx0 + sgn * 48, groundY + 1), width: 30, height: 13),
+                center: Offset(hx0 + sgn * 52, groundY + 2), width: 32, height: 14),
             Paint()..color = const Color(0xFF7A5230));
+        c.drawOval(
+            Rect.fromCenter(
+                center: Offset(hx0 + sgn * 66, groundY + 5), width: 18, height: 9),
+            Paint()..color = const Color(0xFF6B4526));
+        for (var k = 0; k < 3; k++) {
+          final bx = hx0 + sgn * (44.0 + k * 7);
+          final bh = 8.0 + (k % 2) * 5;
+          c.drawPath(
+              Path()
+                ..moveTo(bx - 3, groundY - 2)
+                ..lineTo(bx, groundY - 2 - bh)
+                ..lineTo(bx + 3, groundY - 2)
+                ..close(),
+              Paint()..color = const Color(0xFF4E8F3C));
+        }
       }
-      // the pole runs down into it
-      c.drawRect(Rect.fromLTWH(hx0 - 4, groundY - 2, 8, 96 * open),
+      // the pole runs down into it, to the floor
+      c.drawRect(Rect.fromLTWH(hx0 - 4, groundY - 8, 8, (deep - groundY - 4) * open),
           Paint()..color = const Color(0xFFD8D8D8));
     }
 
