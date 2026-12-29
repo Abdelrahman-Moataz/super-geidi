@@ -790,10 +790,14 @@ class _HomePageState extends State<HomePage> {
                 ),
               ),
               ConstrainedBox(
-                // the rows below the art never take more than half the screen,
-                // so the art can never be squeezed into a strip
-                constraints: BoxConstraints(maxHeight: h * 0.52),
-                child: Padding(
+                // The rows below the art hold two 48 dp targets now, so they
+                // are allowed a little more of a short screen; the art still
+                // keeps its share, and a window too short even for this scrolls
+                // instead of pushing a row off the bottom.
+                constraints:
+                    BoxConstraints(maxHeight: h * (short ? 0.66 : 0.52)),
+                child: SingleChildScrollView(
+                    child: Padding(
                 padding: EdgeInsets.fromLTRB(20, 2 * k, 20, 8 * k),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -826,16 +830,20 @@ class _HomePageState extends State<HomePage> {
                     // On the web the game also lives on a phone: one button
                     // here, pointing at the fixed download, so there is only
                     // ever one page to remember.
-                    SizedBox(height: (short ? 4 : 6) * k),
-                    // the demonstration can be watched again whenever he likes
+                    // the demonstration can be watched again whenever he likes.
+                    // The words keep their size; the row is a full 48 dp tall so
+                    // a thumb can land on it, and it takes the gap that used to
+                    // sit above it.
                     SizedBox(
-                      height: 26 * k,
+                      key: const Key('demoLink'),
+                      height: math.max(48.0, 48 * k),
                       child: TextButton(
                         onPressed: () =>
                             _open(const GamePage(fromHome: true, startDemo: true)),
                         style: TextButton.styleFrom(
                             padding: EdgeInsets.zero,
-                            minimumSize: Size.zero,
+                            minimumSize: const Size(48, 48),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                             foregroundColor: const Color(0xFFFFE7A8)),
                         child: Text('شوف إزاي تلعب',
                             style: TextStyle(
@@ -857,12 +865,14 @@ class _HomePageState extends State<HomePage> {
                             onTap: dl.openApk),
                       ),
                     ],
-                    if (!noCredit) Padding(
-                      padding: EdgeInsets.only(top: (short ? 3 : 6) * k),
+                    if (!noCredit) SizedBox(
+                      key: const Key('brandCredit'),
+                      height: math.max(48.0, 48 * k),
                       child: GestureDetector(
                         behavior: HitTestBehavior.opaque,
                         onTap: openBrand,
-                        child: Text('Made by LookersHub',
+                        child: Center(
+                            child: Text('Made by LookersHub',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                                 fontFamily: _font ? 'Cairo' : null,
@@ -871,10 +881,11 @@ class _HomePageState extends State<HomePage> {
                                 fontWeight: FontWeight.w600,
                                 decoration: TextDecoration.underline,
                                 decorationColor: const Color(0x66FFF3D2),
-                                color: const Color(0x99FFF3D2))),
+                                color: const Color(0x99FFF3D2)))),
                       ),
                     ),
                   ],
+                ),
                 ),
                 ),
               ),
@@ -1103,7 +1114,11 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
               ),
             ),
             if (!_selectOpen && !_shopOpen && !_pauseOpen)
-              Positioned(top: 10 + game.insetTop, left: 12, child: _pauseButton()),
+              // the 48 dp target is 4 px bigger than the 44 dp button it holds,
+              // so it is placed 2 px out on each side: the bars sit exactly
+              // where they always did, and only the finger gets more room
+              Positioned(
+                  top: 8 + game.insetTop, left: 10, child: _pauseButton()),
             if (_selectOpen) _levelSelect(),
             if (_shopOpen) _shop(),
             if (_pauseOpen) _pause(),
@@ -1115,44 +1130,60 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
     );
   }
 
-  // one small control inside the level: two bars, opens the pause panel
+  // one small control inside the level: two bars, opens the pause panel. The
+  // bars are drawn at 44 dp, the size he picked, and the finger gets 48: the
+  // box around them is the target, so nothing about the look changes.
   Widget _pauseButton() => SizedBox(
-        width: 44,
-        height: 44,
-        child: ElevatedButton(
-          onPressed: () {
-            game.stopAllAudio();
-            game.pauseMusic();
-            Save.flush();
-            setState(() => _pauseOpen = true);
-          },
-          style: ElevatedButton.styleFrom(
-            backgroundColor: const Color(0xCC1E1B16),
-            foregroundColor: const Color(0xFFFFF3D2),
-            elevation: 0,
-            padding: EdgeInsets.zero,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-          ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Container(
-                  width: 5,
-                  height: 18,
-                  decoration: BoxDecoration(
-                      color: const Color(0xFFFFF3D2),
-                      borderRadius: BorderRadius.circular(2))),
-              const SizedBox(width: 5),
-              Container(
-                  width: 5,
-                  height: 18,
-                  decoration: BoxDecoration(
-                      color: const Color(0xFFFFF3D2),
-                      borderRadius: BorderRadius.circular(2))),
-            ],
+        key: const Key('pauseButton'),
+        width: 48,
+        height: 48,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTap: _openPause,
+          child: Center(
+            child: SizedBox(
+              width: 44,
+              height: 44,
+              child: ElevatedButton(
+                onPressed: _openPause,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: const Color(0xCC1E1B16),
+                  foregroundColor: const Color(0xFFFFF3D2),
+                  elevation: 0,
+                  padding: EdgeInsets.zero,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14)),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Container(
+                        width: 5,
+                        height: 18,
+                        decoration: BoxDecoration(
+                            color: const Color(0xFFFFF3D2),
+                            borderRadius: BorderRadius.circular(2))),
+                    const SizedBox(width: 5),
+                    Container(
+                        width: 5,
+                        height: 18,
+                        decoration: BoxDecoration(
+                            color: const Color(0xFFFFF3D2),
+                            borderRadius: BorderRadius.circular(2))),
+                  ],
+                ),
+              ),
+            ),
           ),
         ),
       );
+
+  void _openPause() {
+    game.stopAllAudio();
+    game.pauseMusic();
+    Save.flush();
+    setState(() => _pauseOpen = true);
+  }
 
   // The save that travels: eleven characters carrying straw, characters and
   // finished levels. A phone deletes its app data with the app and a browser
@@ -1305,6 +1336,12 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
         },
       );
 
+  // The panel a level opens. It is measured against the height it is given
+  // instead of being a fixed stack: five buttons and a heading need about 350
+  // px, and a phone on its side (a Pixel 7 gives 411, less once the phone's own
+  // bars take theirs) or a browser window can give less than that. The rows
+  // tighten first, every button keeps a 48 dp finger, and a window still too
+  // short scrolls rather than cutting the last row off.
   Widget _pause() => Positioned.fill(
         child: Directionality(
           textDirection: TextDirection.rtl,
@@ -1312,64 +1349,99 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
             // fully opaque: a translucent scrim let the level label bleed
             // through and land inside the panel's own Arabic heading
             color: const Color(0xFF0B0F14),
-            child: Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text('وقفة',
-                      style: TextStyle(
-                          fontFamily: 'Cairo',
-                          fontSize: 30,
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700)),
-                  const SizedBox(height: 6),
-                  Text('مرحلة ${game.levelIndex + 1}',
-                      style: const TextStyle(
-                          fontFamily: 'Cairo',
-                          fontSize: 18,
-                          color: Color(0xFFFFE7A8))),
-                  const SizedBox(height: 22),
-                  SizedBox(
-                      width: 240,
-                      child: geidiButton('كمّل', primary: true, onTap: () {
-                        setState(() => _pauseOpen = false);
-                        game.resumeMusic();
-                      })),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                      width: 240,
-                      child: geidiButton('من الأول', onTap: () {
-                        game.startLevel(game.levelIndex);
-                        setState(() => _pauseOpen = false);
-                        game.resumeMusic();
-                      })),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                      width: 240,
-                      child: geidiButton('الرئيسية', onTap: () {
-                        game.stopAllAudio();
-                        game.stopMusic();
-                        if (Navigator.of(context).canPop()) {
-                          Navigator.of(context).pop();
-                        }
-                      })),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                      width: 240,
-                      child: geidiButton('الحفظ', onTap: () {
-                        Save.flush();
-                        setState(() => _saveOpen = true);
-                      })),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                      width: 240,
-                      child: geidiButton(
-                          Save.musicOn ? 'الصوت شغال' : 'الصوت مقفول', onTap: () {
-                        game.setSound(!Save.musicOn);
-                        setState(() {});
-                      })),
-                ],
-              ),
+            child: SafeArea(
+              child: LayoutBuilder(builder: (ctx, box) {
+                // three sizes, picked by the height the panel is handed: the
+                // roomy one, the one a phone on its side needs (a Pixel 7
+                // gives 412), and the one a small phone or a short browser
+                // window needs. The buttons never go under 48.
+                final h = box.maxHeight;
+                final tight = h < 470;
+                final tiny = h < 350;
+                final gap = tiny ? 4.0 : (tight ? 6.0 : 10.0);
+                final btnH = tight ? 48.0 : 50.0;
+                final primaryH = tiny ? 48.0 : (tight ? 52.0 : 62.0);
+                final titleSize = tiny ? 19.0 : (tight ? 24.0 : 30.0);
+                final levelSize = tiny ? 12.0 : (tight ? 15.0 : 18.0);
+                return Center(
+                  child: SingleChildScrollView(
+                    padding: EdgeInsets.symmetric(
+                        horizontal: 20, vertical: tight ? 2 : 6),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('وقفة',
+                            style: TextStyle(
+                                fontFamily: 'Cairo',
+                                fontSize: titleSize,
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700)),
+                        SizedBox(height: tight ? 2 : 6),
+                        Text('مرحلة ${game.levelIndex + 1}',
+                            style: TextStyle(
+                                fontFamily: 'Cairo',
+                                fontSize: levelSize,
+                                color: const Color(0xFFFFE7A8))),
+                        SizedBox(height: tiny ? 6 : (tight ? 10 : 22)),
+                        SizedBox(
+                            width: 240,
+                            child: geidiButton('كمّل',
+                                primary: true,
+                                height: primaryH,
+                                textSize: tiny ? 18 : (tight ? 20 : null),
+                                onTap: () {
+                              setState(() => _pauseOpen = false);
+                              game.resumeMusic();
+                            })),
+                        SizedBox(height: gap),
+                        SizedBox(
+                            width: 240,
+                            child: geidiButton('من الأول',
+                                height: btnH,
+                                textSize: tiny ? 15 : (tight ? 16 : null),
+                                onTap: () {
+                              game.startLevel(game.levelIndex);
+                              setState(() => _pauseOpen = false);
+                              game.resumeMusic();
+                            })),
+                        SizedBox(height: gap),
+                        SizedBox(
+                            width: 240,
+                            child: geidiButton('الرئيسية',
+                                height: btnH,
+                                textSize: tiny ? 15 : (tight ? 16 : null),
+                                onTap: () {
+                              game.stopAllAudio();
+                              game.stopMusic();
+                              if (Navigator.of(context).canPop()) {
+                                Navigator.of(context).pop();
+                              }
+                            })),
+                        SizedBox(height: gap),
+                        SizedBox(
+                            width: 240,
+                            child: geidiButton('الحفظ',
+                                height: btnH,
+                                textSize: tiny ? 15 : (tight ? 16 : null),
+                                onTap: () {
+                              Save.flush();
+                              setState(() => _saveOpen = true);
+                            })),
+                        SizedBox(height: gap),
+                        SizedBox(
+                            width: 240,
+                            child: geidiButton(
+                                Save.musicOn ? 'الصوت شغال' : 'الصوت مقفول',
+                                height: btnH,
+                                textSize: tiny ? 15 : (tight ? 16 : null), onTap: () {
+                              game.setSound(!Save.musicOn);
+                              setState(() {});
+                            })),
+                      ],
+                    ),
+                  ),
+                );
+              }),
             ),
           ),
         ),
