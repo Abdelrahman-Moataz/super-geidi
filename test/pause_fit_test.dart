@@ -8,9 +8,13 @@ import 'package:supergeidi_flame/main.dart' as app;
 // small controls it named are 48 dp targets. Sizes are the ones a phone on its
 // side hands the game: a Pixel 7 gives 915x412 (411 dp of height), a browser
 // with its own bars about 390, and a small phone less.
-Future<void> openPause(WidgetTester tester, Size size) async {
+Future<void> openPause(WidgetTester tester, Size size,
+    {double textScale = 1.0, double bottomSafeArea = 0.0}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
+  if (bottomSafeArea > 0) {
+    tester.view.viewPadding = FakeViewPadding(bottom: bottomSafeArea);
+  }
   addTearDown(tester.view.reset);
   app.GeidiGame.audioEnabled = false;
   app.GeidiApp.loadFonts = false;
@@ -18,8 +22,15 @@ Future<void> openPause(WidgetTester tester, Size size) async {
   addTearDown(() => app.GeidiApp.loadFonts = true);
   app.GamePage.homeEnabled = false;
   addTearDown(() => app.GamePage.homeEnabled = true);
-  await tester.pumpWidget(
-      MaterialApp(home: app.GamePage(startLand: 0, startLevelIndex: 0)));
+  await tester.pumpWidget(MaterialApp(
+      home: Builder(builder: (context) {
+    final game = app.GamePage(startLand: 0, startLevelIndex: 0);
+    if (textScale == 1.0) return game;
+    return MediaQuery(
+        data: MediaQuery.of(context)
+            .copyWith(textScaler: TextScaler.linear(textScale)),
+        child: game);
+  })));
   for (var i = 0; i < 20; i++) {
     await tester.pump(const Duration(milliseconds: 16));
   }
@@ -67,6 +78,37 @@ void main() {
     });
   }
 
+  testWidgets('pause panel scrolls with nav bar and large text', (tester) async {
+    const viewport = Size(720, 360);
+    await openPause(tester, viewport, textScale: 2.5, bottomSafeArea: 24);
+    expect(tester.takeException(), isNull,
+        reason: 'large-text pause panel overflowed');
+
+    final buttons = find.byType(ElevatedButton);
+    expect(buttons, findsNWidgets(5));
+    for (var i = 0; i < 5; i++) {
+      final buttonRect = tester.getRect(buttons.at(i));
+      final label = find.descendant(
+          of: buttons.at(i), matching: find.byType(Text));
+      expect(label, findsOneWidget);
+      final textRect = tester.getRect(label);
+      expect(buttonRect.height, greaterThanOrEqualTo(48), reason: 'row $i');
+      expect(textRect.top, greaterThanOrEqualTo(buttonRect.top),
+          reason: 'row $i text is above its button');
+      expect(textRect.bottom, lessThanOrEqualTo(buttonRect.bottom),
+          reason: 'row $i text is below its button');
+    }
+
+    await tester.ensureVisible(buttons.last);
+    await tester.pump();
+    final lastButton = tester.getRect(buttons.last);
+    expect(lastButton.top, greaterThanOrEqualTo(0));
+    expect(lastButton.bottom, lessThanOrEqualTo(viewport.height - 24),
+        reason: 'last action should be reachable above the navigation area');
+    expect(tester.takeException(), isNull,
+        reason: 'scrolling to the final action overflowed');
+  });
+
   testWidgets('the front door targets are 48 dp', (tester) async {
     tester.view.physicalSize = const Size(915, 412);
     tester.view.devicePixelRatio = 1.0;
@@ -74,7 +116,6 @@ void main() {
     app.GeidiGame.audioEnabled = false;
     app.GeidiApp.loadFonts = false;
     await loadCairo(tester);
-  await loadCairo(tester);
     addTearDown(() => app.GeidiApp.loadFonts = true);
     await tester.pumpWidget(const MaterialApp(home: app.HomePage()));
     for (var i = 0; i < 8; i++) {
