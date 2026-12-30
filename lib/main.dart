@@ -1350,7 +1350,13 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
             // through and land inside the panel's own Arabic heading
             color: const Color(0xFF0B0F14),
             child: SafeArea(
-              child: LayoutBuilder(builder: (ctx, box) {
+              bottom: false,
+              child: Padding(
+                // Scaffold may hand the overlay a MediaQuery with bottom
+                // padding already removed. Use the inset captured by GamePage
+                // so the scroll viewport always ends above system navigation.
+                padding: EdgeInsets.only(bottom: game.insetBottom),
+                child: LayoutBuilder(builder: (ctx, box) {
                 // three sizes, picked by the height the panel is handed: the
                 // roomy one, the one a phone on its side needs (a Pixel 7
                 // gives 412), and the one a small phone or a short browser
@@ -1442,6 +1448,7 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
                   ),
                 );
               }),
+              ),
             ),
           ),
         ),
