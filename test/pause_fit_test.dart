@@ -99,6 +99,12 @@ void main() {
           reason: 'row $i text is below its button');
     }
 
+    final scrollView = find.byType(SingleChildScrollView);
+    expect(scrollView, findsOneWidget);
+    final viewportRect = tester.getRect(scrollView);
+    expect(viewportRect.bottom, lessThanOrEqualTo(viewport.height - 24),
+        reason: 'pause scroll viewport should stop above system navigation');
+
     await tester.ensureVisible(buttons.last);
     await tester.pump();
     final lastButton = tester.getRect(buttons.last);
