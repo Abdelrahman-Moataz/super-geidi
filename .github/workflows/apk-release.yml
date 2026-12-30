@@ -68,6 +68,9 @@ jobs:
       - name: Install packages
         run: flutter pub get
 
+      - name: Verify the pause layout
+        run: flutter test test/pause_fit_test.dart
+
       - name: Build the APK
         run: |
           flutter build apk --release \
