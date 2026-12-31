@@ -78,42 +78,48 @@ void main() {
     });
   }
 
-  testWidgets('pause panel scrolls with nav bar and large text', (tester) async {
-    const viewport = Size(720, 360);
-    await openPause(tester, viewport, textScale: 2.5, bottomSafeArea: 24);
-    expect(tester.takeException(), isNull,
-        reason: 'large-text pause panel overflowed');
+  for (final nav in {'gesture bar': 24.0, 'three-button nav': 48.0}.entries) {
+    testWidgets('pause panel scrolls above ${nav.key} with large text',
+        (tester) async {
+      const viewport = Size(720, 360);
+      final bottomSafeArea = nav.value;
+      final safeBottom = viewport.height - bottomSafeArea;
+      await openPause(tester, viewport,
+          textScale: 2.5, bottomSafeArea: bottomSafeArea);
+      expect(tester.takeException(), isNull,
+          reason: 'large-text pause panel overflowed');
 
-    final buttons = find.byType(ElevatedButton);
-    expect(buttons, findsNWidgets(5));
-    for (var i = 0; i < 5; i++) {
-      final buttonRect = tester.getRect(buttons.at(i));
-      final label = find.descendant(
-          of: buttons.at(i), matching: find.byType(Text));
-      expect(label, findsOneWidget);
-      final textRect = tester.getRect(label);
-      expect(buttonRect.height, greaterThanOrEqualTo(48), reason: 'row $i');
-      expect(textRect.top, greaterThanOrEqualTo(buttonRect.top),
-          reason: 'row $i text is above its button');
-      expect(textRect.bottom, lessThanOrEqualTo(buttonRect.bottom),
-          reason: 'row $i text is below its button');
-    }
+      final buttons = find.byType(ElevatedButton);
+      expect(buttons, findsNWidgets(5));
+      for (var i = 0; i < 5; i++) {
+        final buttonRect = tester.getRect(buttons.at(i));
+        final label = find.descendant(
+            of: buttons.at(i), matching: find.byType(Text));
+        expect(label, findsOneWidget);
+        final textRect = tester.getRect(label);
+        expect(buttonRect.height, greaterThanOrEqualTo(48), reason: 'row $i');
+        expect(textRect.top, greaterThanOrEqualTo(buttonRect.top),
+            reason: 'row $i text is above its button');
+        expect(textRect.bottom, lessThanOrEqualTo(buttonRect.bottom),
+            reason: 'row $i text is below its button');
+      }
 
-    final scrollView = find.byType(SingleChildScrollView);
-    expect(scrollView, findsOneWidget);
-    final viewportRect = tester.getRect(scrollView);
-    expect(viewportRect.bottom, lessThanOrEqualTo(viewport.height - 24),
-        reason: 'pause scroll viewport should stop above system navigation');
+      final scrollView = find.byType(SingleChildScrollView);
+      expect(scrollView, findsOneWidget);
+      final viewportRect = tester.getRect(scrollView);
+      expect(viewportRect.bottom, lessThanOrEqualTo(safeBottom),
+          reason: 'pause scroll viewport should stop above system navigation');
 
-    await tester.ensureVisible(buttons.last);
-    await tester.pump();
-    final lastButton = tester.getRect(buttons.last);
-    expect(lastButton.top, greaterThanOrEqualTo(0));
-    expect(lastButton.bottom, lessThanOrEqualTo(viewport.height - 24),
-        reason: 'last action should be reachable above the navigation area');
-    expect(tester.takeException(), isNull,
-        reason: 'scrolling to the final action overflowed');
-  });
+      await tester.ensureVisible(buttons.last);
+      await tester.pump();
+      final lastButton = tester.getRect(buttons.last);
+      expect(lastButton.top, greaterThanOrEqualTo(0));
+      expect(lastButton.bottom, lessThanOrEqualTo(safeBottom),
+          reason: 'last action should be reachable above the navigation area');
+      expect(tester.takeException(), isNull,
+          reason: 'scrolling to the final action overflowed');
+    });
+  }
 
   testWidgets('the front door targets are 48 dp', (tester) async {
     tester.view.physicalSize = const Size(915, 412);
