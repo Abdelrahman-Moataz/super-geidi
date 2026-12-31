@@ -1085,7 +1085,11 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
     // game so the drawn controls and the canvas agree
     final pad = MediaQuery.paddingOf(context);
     game.insetTop = pad.top;
-    game.insetBottom = pad.bottom;
+    // Use viewPadding for the bottom navigation region. Scaffold can consume
+    // MediaQuery.padding before it reaches this page, but viewPadding keeps
+    // the physical system-bar inset available for overlays such as the pause
+    // panel and for the game canvas.
+    game.insetBottom = MediaQuery.viewPaddingOf(context).bottom;
     _portrait = mq.height > mq.width;
     game.paused =
         _selectOpen ||
