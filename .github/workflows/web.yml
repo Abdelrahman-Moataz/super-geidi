@@ -1,0 +1,45 @@
+name: Flutter web
+
+on:
+  push:
+    branches: [flame]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-web:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Build web
+        run: flutter build web --release --base-href /super-geidi/flutter2/
+
+      - name: Cache-bust the bootstrap
+        run: |
+          cd build/web
+          b=$(sha1sum flutter_bootstrap.js | cut -c1-8)
+          sed -i "s|<script src=\"flutter_bootstrap.js\"|<script src=\"flutter_bootstrap.js?v=$b\"|" index.html
+
+      # The gh-pages root still holds the old Godot build at /flutter/. Only
+      # flutter2/ is replaced, so nothing else on the branch is touched.
+      - name: Publish to gh-pages/flutter2
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_dir: ./build/web
+          publish_branch: gh-pages
+          destination_dir: flutter2
+          keep_files: true
